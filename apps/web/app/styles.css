@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { @apply min-h-screen bg-stone-100 text-stone-900 dark:bg-stone-950 dark:text-stone-50; }
+main { @apply mx-auto max-w-lg px-5 py-16; }
+article { @apply space-y-5 rounded-3xl border border-stone-300 bg-white p-6 sm:p-9 dark:border-stone-700 dark:bg-stone-900; }
+h1 { @apply text-3xl font-semibold tracking-tight; }
+nav { @apply flex flex-wrap gap-4; }
+form, label { @apply grid gap-3; }
+input { @apply min-h-11 w-full rounded-lg border border-stone-400 px-3; }
+button { @apply min-h-11 cursor-pointer rounded-lg bg-teal-800 px-4 text-white; }
+a { @apply underline underline-offset-4; }
+:focus-visible { @apply outline-2 outline-offset-4 outline-teal-600; }

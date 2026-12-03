@@ -1,0 +1,373 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const callback = 'app.famnest://auth/callback';
+const apiUrl = String.fromEnvironment('API_URL');
+const googleEnabled = bool.fromEnvironment('GOOGLE_SIGN_IN');
+
+class SecureSession extends LocalStorage {
+  const SecureSession();
+  static const storage = FlutterSecureStorage();
+  static const key = 'famnest.session';
+
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<String?> accessToken() => storage.read(key: key);
+  @override
+  Future<bool> hasAccessToken() async => await accessToken() != null;
+  @override
+  Future<void> persistSession(String value) =>
+      storage.write(key: key, value: value);
+  @override
+  Future<void> removePersistedSession() => storage.delete(key: key);
+}
+
+bool validEndpoint(String value) {
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      uri.host.isNotEmpty &&
+      (uri.scheme == 'https' || (kDebugMode && uri.scheme == 'http'));
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const url = String.fromEnvironment('SUPABASE_URL');
+  const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  if (!validEndpoint(url) || key.isEmpty || !validEndpoint(apiUrl)) {
+    runApp(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Text(
+              'Set the FamNest API and Supabase configuration to continue.',
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  await Supabase.initialize(
+    url: url,
+    publishableKey: key,
+    authOptions: const FlutterAuthClientOptions(localStorage: SecureSession()),
+  );
+  final router = GoRouter(
+    routes: [GoRoute(path: '/', builder: (_, _) => const AccountScreen())],
+  );
+  runApp(
+    ProviderScope(
+      child: MaterialApp.router(
+        title: 'FamNest',
+        routerConfig: router,
+        theme: ThemeData(colorSchemeSeed: const Color(0xff17675e)),
+        darkTheme: ThemeData.dark(),
+      ),
+    ),
+  );
+}
+
+final authProvider = Provider((ref) => Supabase.instance.client.auth);
+final dioProvider = Provider((ref) {
+  final dio = Dio(
+    BaseOptions(
+      baseUrl: apiUrl,
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ),
+  );
+  ref.onDispose(dio.close);
+  return dio;
+});
+
+enum AuthForm { login, register, forgot, reset }
+
+class AccountScreen extends ConsumerStatefulWidget {
+  const AccountScreen({super.key});
+
+  @override
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends ConsumerState<AccountScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final displayName = TextEditingController();
+  final timezone = TextEditingController();
+  AuthForm form = AuthForm.login;
+  String? message;
+  Session? session;
+  late final StreamSubscription<AuthState> subscription;
+  bool busy = false;
+  bool profileLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = ref.read(authProvider);
+    session = auth.currentSession;
+    subscription = auth.onAuthStateChange.listen(
+      (state) {
+        final changedUser = state.session?.user.id != session?.user.id;
+        setState(() {
+          session = state.session;
+          if (changedUser) {
+            profileLoaded = false;
+            displayName.clear();
+            timezone.clear();
+          }
+          if (state.event == AuthChangeEvent.passwordRecovery) {
+            form = AuthForm.reset;
+          }
+        });
+        if (changedUser && session != null && form != AuthForm.reset) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => loadProfile());
+        }
+      },
+      onError: (Object _) {
+        if (mounted) {
+          setState(
+            () => message = 'Session unavailable. Try signing in again.',
+          );
+        }
+      },
+    );
+    if (session != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => loadProfile());
+    }
+  }
+
+  @override
+  void dispose() {
+    subscription.cancel();
+    email.dispose();
+    password.dispose();
+    displayName.dispose();
+    timezone.dispose();
+    super.dispose();
+  }
+
+  Future<void> perform(Future<void> Function() operation) async {
+    if (!mounted || busy) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      await operation();
+    } on Exception {
+      if (mounted) {
+        setState(
+          () => message = 'Could not complete the request. Check your details and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> requestProfile({bool save = false}) async {
+    final authSession = ref.read(authProvider).currentSession;
+    if (authSession == null) return;
+    final response = await ref
+        .read(dioProvider)
+        .request<Map<String, dynamic>>(
+          '/api/v1/profile',
+          data: save
+              ? {'displayName': displayName.text, 'timezone': timezone.text}
+              : null,
+          options: Options(
+            method: save ? 'PATCH' : 'GET',
+            headers: {'Authorization': 'Bearer ${authSession.accessToken}'},
+          ),
+        );
+    if (!mounted || session?.user.id != authSession.user.id) return;
+    final profile = response.data!['data'] as Map<String, dynamic>;
+    setState(() {
+      profileLoaded = true;
+      displayName.text = profile['displayName'] as String;
+      timezone.text = profile['timezone'] as String;
+      if (save) message = 'Profile saved.';
+    });
+  }
+
+  Future<void> loadProfile() => perform(requestProfile);
+
+  Future<void> submit() async {
+    final selectedForm = form;
+    await perform(() async {
+      final auth = ref.read(authProvider);
+      switch (selectedForm) {
+        case AuthForm.login:
+          await auth.signInWithPassword(
+            email: email.text.trim(),
+            password: password.text,
+          );
+          await requestProfile();
+        case AuthForm.register:
+          await auth.signUp(
+            email: email.text.trim(),
+            password: password.text,
+            emailRedirectTo: callback,
+          );
+          if (mounted) {
+            setState(
+              () => message = 'Check your inbox to verify your account.',
+            );
+          }
+        case AuthForm.forgot:
+          await auth.resetPasswordForEmail(
+            email.text.trim(),
+            redirectTo: callback,
+          );
+          if (mounted) {
+            setState(() => message = 'Check your inbox for a recovery link.');
+          }
+        case AuthForm.reset:
+          await auth.updateUser(UserAttributes(password: password.text));
+          if (!mounted) return;
+          setState(() => form = AuthForm.login);
+          await requestProfile();
+      }
+      if (mounted) password.clear();
+    });
+  }
+
+  void choose(AuthForm value) => setState(() {
+    form = value;
+    password.clear();
+    message = null;
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = session != null && form != AuthForm.reset;
+    final title = signedIn
+        ? 'Your profile'
+        : switch (form) {
+            AuthForm.login => 'Sign in',
+            AuthForm.register => 'Create account',
+            AuthForm.forgot => 'Send recovery link',
+            AuthForm.reset => 'Update password',
+          };
+    return Scaffold(
+      appBar: AppBar(title: const Text('FamNest')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                Text(title, style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 20),
+                if (busy) const LinearProgressIndicator(),
+                if (message case final text?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Semantics(liveRegion: true, child: Text(text)),
+                  ),
+                if (signedIn) ...[
+                  if (profileLoaded) ...[
+                    TextField(
+                      controller: displayName,
+                      decoration: const InputDecoration(
+                        labelText: 'Display name',
+                      ),
+                      maxLength: 80,
+                    ),
+                    TextField(
+                      controller: timezone,
+                      decoration: const InputDecoration(labelText: 'Time zone'),
+                      maxLength: 64,
+                    ),
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => perform(() => requestProfile(save: true)),
+                      child: const Text('Save profile'),
+                    ),
+                  ] else if (!busy)
+                    OutlinedButton(
+                      onPressed: loadProfile,
+                      child: const Text('Load profile'),
+                    ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => perform(() async {
+                            await ref
+                                .read(authProvider)
+                                .signOut(scope: SignOutScope.local);
+                            if (mounted) choose(AuthForm.login);
+                          }),
+                    child: const Text('Sign out'),
+                  ),
+                ] else ...[
+                  if (form != AuthForm.reset)
+                    TextField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Email'),
+                    ),
+                  if (form != AuthForm.forgot)
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Password'),
+                    ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: busy ? null : submit,
+                    child: Text(title),
+                  ),
+                  if (form != AuthForm.reset) ...[
+                    if (googleEnabled)
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(() async {
+                                await ref
+                                    .read(authProvider)
+                                    .signInWithOAuth(
+                                      OAuthProvider.google,
+                                      redirectTo: callback,
+                                    );
+                              }),
+                        child: const Text('Continue with Google'),
+                      ),
+                    if (form != AuthForm.login)
+                      TextButton(
+                        onPressed: busy ? null : () => choose(AuthForm.login),
+                        child: const Text('Back to sign in'),
+                      ),
+                    if (form == AuthForm.login) ...[
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => choose(AuthForm.register),
+                        child: const Text('Register'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : () => choose(AuthForm.forgot),
+                        child: const Text('Forgot password'),
+                      ),
+                    ],
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

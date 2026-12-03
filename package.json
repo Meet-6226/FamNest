@@ -1,0 +1,12 @@
+{
+  "name": "famnest",
+  "private": true,
+  "engines": {"node": ">=22.15"},
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev:api": "npm run dev -w @famnest/api",
+    "dev:web": "npm run dev -w @famnest/web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test -w @famnest/api"
+  }
+}

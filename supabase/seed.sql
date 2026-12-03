@@ -1,0 +1,1 @@
+-- Create development users through Supabase Auth to exercise verification and profile provisioning.

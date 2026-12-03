@@ -1,0 +1,40 @@
+# REST contract · pilot proposal
+
+All paths are relative to /api/v1. Clients authenticate directly with Supabase for registration, verification, password recovery, Google OAuth, refresh and logout. Protected requests send Authorization: Bearer <access_token>. The server derives the actor from that token. A familyId selects a context and always requires membership verification.
+
+| Resource | Operations | Input and result |
+|---|---|---|
+| Profile | GET, PATCH, DELETE /profile · POST /profile/export | PATCH accepts displayName, timezone, language. Export requires recent authentication. Deletion returns 202 with job ID after ownership checks. |
+| Families | GET, POST /families · GET, PATCH, DELETE /families/{id} | Create with name. Return family ID and caller role. Confirm deletion explicitly. |
+| Membership | GET /families/{id}/members · PATCH, DELETE /families/{id}/members/{userId} · POST /families/{id}/transfer | PATCH accepts admin/member. Transfer accepts a current member ID. DELETE self leaves the family. |
+| Invitations | GET, POST /families/{id}/invitations · DELETE /families/{id}/invitations/{inviteId} · POST /invitations/accept or /invitations/reject | Create with intendedEmail. Return secret once. Accept with token and matching verified account, return membership. |
+| Tasks | GET, POST /tasks · GET, PATCH, DELETE /tasks/{id} · POST /tasks/{id}/assign or /tasks/{id}/complete | Create with title, optional familyId, dueAt, priority and recurrence. Assign with userId. Completing an already completed occurrence returns its current state. |
+| Shopping | GET, POST /shopping-lists · GET, PATCH /shopping-lists/{id} · POST /shopping-lists/{id}/items · PATCH, DELETE /shopping-lists/{id}/items/{itemId} | Create list with familyId/name. Item writes accept label, quantity, unit or purchased. Server records actor and time. |
+| Assets | GET, POST /assets · GET, PATCH, DELETE /assets/{id} · GET, POST /assets/{id}/{warranties,service-records,maintenance-schedules} | Record actual purchase and coverage dates. Return distinct IDs for asset and related records. |
+| Vault | GET, POST /documents and /health-records · GET, PATCH, DELETE each /{id} | Create private metadata with title/category. PATCH audience explicitly. Named health grants only. |
+| Sharing | POST /{documents,health-records}/{id}/share · DELETE /{documents,health-records}/{id}/share/{userId} | Owner supplies familyId and recipientId. Return grant. Revoke returns 204. |
+| Files | POST /{documents,health-records,assets}/{id}/files · POST /{documents,health-records,assets}/{id}/files/{fileId}/download-url | Multipart file, max 5 MB. Success returns file ID and detected type. Signing returns url and expiresAt after checking parent and attachment. |
+| Calendar | GET /calendar · GET, POST /events and /appointments · GET, PATCH, DELETE each /{id} | Calendar requires from/to. Each entry includes sourceType, sourceId and either dates or timestamps. Write only to source endpoint. |
+| Delivery | GET, POST /reminders · PATCH, DELETE /reminders/{id} · GET /notifications · PATCH /notifications/{id} · POST /notifications/read-all | Schedule using accessible source, occurrence and offset. Recipient comes from identity. Read actions affect only own inbox. |
+| Devices | PUT, DELETE /devices/{installationId} · GET, PATCH /notification-preferences | Register token and platform. Rotate token on refresh. Remove installation association on logout. |
+| Queries | GET /dashboard · GET /search | Workspace, date interval and permitted filters. Search accepts q, type and cursor. Both apply source authorization before aggregation. |
+
+## Wire conventions
+
+Collections return {"data":[],"nextCursor":null}. Use stable ordering with an ID tie-breaker, opaque cursors and a proposed maximum page size of 100. Singular success wraps the entity in data. Create returns 201, delete 204. Send version with mutable PATCH requests. A stale version returns 409 and the client reloads. Reject unknown input fields. Represent all-day dates as YYYY-MM-DD and instants as ISO 8601 with offset.
+
+Example task creation and response:
+
+```http
+POST /api/v1/tasks
+Content-Type: application/json
+Authorization: Bearer <access_token>
+
+{"title":"Book appliance service","familyId":"8d193a33-432f-4611-bc4d-ce4777f064f8","priority":"medium"}
+```
+
+```json
+{"data":{"id":"9c193a33-432f-4611-bc4d-ce4777f064f8","title":"Book appliance service","familyId":"8d193a33-432f-4611-bc4d-ce4777f064f8","priority":"medium","status":"pending","version":1}}
+```
+
+Errors return {"error":{"code":"VERSION_CONFLICT","message":"This item changed. Reload and try again.","requestId":"…"}}. Use 400 for malformed input, 401 for expired identity, 403 for a forbidden action on a visible resource, 404 for invisible or missing records, 413 for oversized bodies, 415 for unsupported content, 409 for storage quota or version conflicts and 429 for throttling. Freeze endpoint-specific OpenAPI schemas with each implementation milestone.

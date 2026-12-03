@@ -1,0 +1,12 @@
+{
+  "name": "@famnest/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand"
+  },
+  "dependencies": {"@supabase/supabase-js":"^2.100.0","express":"^5.1.0","zod":"^4.0.0"},
+  "devDependencies": {"@types/express":"^5.0.0","@types/node":"^22.0.0","typescript":"^5.9.0","jest":"^30.0.0","supertest":"^7.1.0"}
+}
