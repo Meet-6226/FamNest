@@ -27,7 +27,7 @@ export async function authenticate(form: FormData) {
     redirect(error ? "/?mode=reset&notice=failed" : "/?notice=updated");
   }
   const { error } = await client.auth.signInWithPassword({ email, password });
-  redirect(error ? "/?notice=failed" : "/");
+  redirect(error ? "/?notice=failed" : "/workspace");
 }
 
 export async function logout() {

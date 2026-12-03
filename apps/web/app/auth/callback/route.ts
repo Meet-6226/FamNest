@@ -11,6 +11,7 @@ export async function GET(request: Request) {
     const { error } = await (await authClient()).auth.exchangeCodeForSession(code);
     if (error) target.searchParams.set("notice", "failed");
     else if (params.get("mode") === "reset") target.searchParams.set("mode", "reset");
+    else target.pathname = "/workspace";
   }
   return NextResponse.redirect(target);
 }

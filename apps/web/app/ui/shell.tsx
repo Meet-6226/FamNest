@@ -1,0 +1,72 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ThemeControl } from "./theme";
+import { CalendarDays, CheckSquare, ChevronDown, House, LayoutGrid, Settings, ShoppingCart, UsersRound } from "lucide-react";
+
+export type Family = { id: string; name: string; role: string };
+export type WorkspaceView = "overview" | "tasks" | "shopping" | "calendar";
+
+export function workspaceHref(view: WorkspaceView, family?: string) {
+  const params = new URLSearchParams();
+  if (family) params.set("family", family);
+  if (view !== "overview") params.set("view", view);
+  return "/workspace" + (params.size ? "?" + params.toString() : "");
+}
+
+export function Brand() {
+  return <span className="brand"><span className="brand-mark"><House size={17} aria-hidden /></span>FamNest</span>;
+}
+
+const destinations = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "families", label: "My Family", icon: UsersRound },
+  { id: "tasks", label: "Tasks & Chores", icon: CheckSquare },
+  { id: "shopping", label: "Shopping Lists", icon: ShoppingCart },
+  { id: "calendar", label: "Family Calendar", icon: CalendarDays },
+] as const;
+
+export function Shell({ active, family, families = [], children, action }: {
+  active: WorkspaceView | "families" | "settings";
+  family?: Family;
+  families?: Family[];
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  const label = destinations.find(item => item.id === active)?.label ?? "Settings";
+  const workspace = family?.name ?? "Personal workspace";
+  const view = active === "families" || active === "settings" ? "overview" : active;
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <Link href={workspaceHref("overview", family?.id)} aria-label="FamNest overview"><Brand /></Link>
+      <details className="workspace-switch">
+        <summary>
+          <span className="workspace-avatar">{workspace.slice(0, 1).toUpperCase()}</span>
+          <span className="workspace-name"><strong>{workspace}</strong><small>{family ? family.role : "Just you"}</small></span>
+          <ChevronDown size={15} aria-hidden />
+        </summary>
+        <div className="workspace-menu">
+          <Link href={workspaceHref(view)}>Personal workspace</Link>
+          {families.map(item => <Link key={item.id} href={workspaceHref(view, item.id)}>{item.name}</Link>)}
+          <Link href="/families">Manage families</Link>
+        </div>
+      </details>
+      <nav className="side-nav" aria-label="Main navigation">
+        {destinations.map(({ id, icon: Icon, label: name }) => <Link
+          key={id}
+          href={id === "families" ? "/families" + (family ? "?family=" + family.id : "") : workspaceHref(id, family?.id)}
+          aria-current={active === id ? "page" : undefined}
+        ><Icon size={17} aria-hidden /><span>{name}</span></Link>)}
+      </nav>
+      <nav className="side-nav side-footer" aria-label="Account navigation">
+        <Link href="/" aria-current={active === "settings" ? "page" : undefined}><Settings size={17} aria-hidden /><span>Settings</span></Link>
+      </nav>
+    </aside>
+    <div className="app-body">
+      <header className="topbar">
+        <div className="breadcrumb"><span>{workspace}</span><span aria-hidden>/</span><strong>{label}</strong></div>
+        <div className="cluster">{action}<ThemeControl /></div>
+      </header>
+      <main className="app-main">{children}</main>
+    </div>
+  </div>;
+}

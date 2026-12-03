@@ -17,8 +17,13 @@ export async function updateWorkspace(form: FormData) {
     const value = field(name);
     return value.length === 16 ? value + ":00Z" : value + "Z";
   };
-  const route = "/workspace" + (family ? "?family=" + family : "");
-  const failed = route + (family ? "&" : "?") + "failed=1";
+  const params = new URLSearchParams();
+  if (family) params.set("family", family);
+  const view = field("view");
+  if (["tasks", "shopping", "calendar"].includes(view)) params.set("view", view);
+  if (view === "shopping" && list) params.set("list", list);
+  const route = "/workspace" + (params.size ? "?" + params.toString() : "");
+  const failed = route + (params.size ? "&" : "?") + "failed=1";
   if ((field("family") && !family) || (field("target") && !target) || (field("list") && !list)) redirect(failed);
   const body = family ? { family } : {};
   let response: Response | null;
