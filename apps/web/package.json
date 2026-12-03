@@ -2,6 +2,8 @@
   "name": "@famnest/web",
   "private": true,
   "scripts": {
+    "test:e2e": "playwright test",
+    "start": "next start",
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build --webpack",
     "typecheck": "tsc --noEmit"
@@ -17,6 +19,7 @@
     "tailwindcss": "^4.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.61.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

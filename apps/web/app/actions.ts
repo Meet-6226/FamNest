@@ -46,3 +46,20 @@ export async function updateProfile(form: FormData) {
   }).catch(() => null);
   redirect(response?.ok ? "/?notice=saved" : "/?notice=failed");
 }
+
+export async function deleteAccount(form: FormData) {
+  const client = await authClient();
+  const { data } = await client.auth.getSession();
+  if (!data.session) redirect("/");
+  const response = await fetch(new URL("/api/v1/profile/account", process.env.API_URL), {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + data.session.access_token, "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmation: form.get("confirmation") }),
+    cache: "no-store",
+  }).catch(() => null);
+  if (response?.status === 403) redirect("/?notice=sign-in-again");
+  if (response?.status === 409) redirect("/?notice=transfer-first");
+  if (!response?.ok) redirect("/?notice=delete-unavailable");
+  await client.auth.signOut({ scope: "local" });
+  redirect("/?notice=deleted");
+}

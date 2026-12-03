@@ -9,3 +9,5 @@ supabase/.branches/
 *.jks
 *.keystore
 key.properties
+/apps/web/test-results/
+/apps/web/playwright-report/

@@ -1,0 +1,62 @@
+name: Verify FamNest
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build -w @famnest/web
+      - run: npm exec -w @famnest/web -- playwright install --with-deps chromium
+      - run: npm run test:e2e -w @famnest/web
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEMO_API_URL: ${{ vars.FAMNEST_DEMO_API_URL }}
+      DEMO_SUPABASE_URL: ${{ vars.FAMNEST_DEMO_SUPABASE_URL }}
+      DEMO_PUBLISHABLE_KEY: ${{ vars.FAMNEST_DEMO_SUPABASE_PUBLISHABLE_KEY }}
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.47.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          printf '%s\n' "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build Android test APK
+        if: github.event_name == 'workflow_dispatch' && env.DEMO_API_URL != '' && env.DEMO_SUPABASE_URL != '' && env.DEMO_PUBLISHABLE_KEY != ''
+        run: |
+          flutter build apk --debug \
+            --dart-define=API_URL="$DEMO_API_URL" \
+            --dart-define=SUPABASE_URL="$DEMO_SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$DEMO_PUBLISHABLE_KEY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && env.DEMO_API_URL != '' && env.DEMO_SUPABASE_URL != '' && env.DEMO_PUBLISHABLE_KEY != ''
+        with:
+          name: famnest-android-test
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error

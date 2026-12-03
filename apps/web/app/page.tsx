@@ -3,7 +3,7 @@ import { Brand, Shell, type Family } from "./ui/shell";
 import { ThemeControl } from "./ui/theme";
 import { familyRequest } from "./families/request";
 import { authClient } from "../lib/auth";
-import { authenticate, logout, updateProfile } from "./actions";
+import { authenticate, deleteAccount, logout, updateProfile } from "./actions";
 
 const notices: Record<string, string> = {
   failed: "The request could not be completed. Check your details and try again.",
@@ -11,6 +11,10 @@ const notices: Record<string, string> = {
   recovery: "If an account exists, a recovery link will arrive by email.",
   updated: "Password updated.",
   saved: "Profile saved.",
+  deleted: "Your account was deleted.",
+  "sign-in-again": "Sign out and sign in again before deleting your account.",
+  "transfer-first": "Transfer or delete the family workspaces you own before deleting your account.",
+  "delete-unavailable": "Account deletion is unavailable. Try again later.",
 };
 
 export default async function Home({ searchParams }: {
@@ -52,6 +56,17 @@ export default async function Home({ searchParams }: {
           </form> : <p role="status">Profile unavailable. <Link href="/">Try again</Link>.</p>}
         </section>
       </div>
+      <section className="panel">
+        <h2>Account data</h2>
+        <a className="button secondary w-fit" href="/settings/export" download>Export personal data</a>
+        <details><summary>Delete account</summary>
+          <form action={deleteAccount}>
+            <p className="muted">Personal data will be removed. Shared household activity will stay with the family.</p>
+            <label>Type DELETE MY ACCOUNT to confirm<input name="confirmation" required pattern="DELETE MY ACCOUNT" /></label>
+            <button className="secondary danger">Permanently delete account</button>
+          </form>
+        </details>
+      </section>
     </Shell>;
   }
 

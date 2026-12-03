@@ -1,4 +1,6 @@
 import express from "express";
+import { accountRoutes, type AccountStore } from "./account.ts";
+import { recordsRoutes, type RecordsStore } from "./records.ts";
 import { coordinationRoutes, type CoordinationStore } from "./coordination.ts";
 import { familyRoutes, type FamilyStore } from "./families.ts";
 import { z } from "zod";
@@ -28,7 +30,7 @@ function accessToken(request: Request) {
   return /^Bearer ([^\s]+)$/i.exec(request.get("authorization") ?? "")?.[1];
 }
 
-export function createApp(store: ProfileStore & { family?: FamilyStore; coordination?: CoordinationStore }) {
+export function createApp(store: ProfileStore & { family?: FamilyStore; coordination?: CoordinationStore; records?: RecordsStore; account?: AccountStore }) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "16kb" }));
@@ -57,6 +59,8 @@ export function createApp(store: ProfileStore & { family?: FamilyStore; coordina
     }
     response.json({ data: await store.profile(token, userId, update.data) });
   });
+  if (store.account) app.use("/api/v1", accountRoutes(store.authenticate, store.account));
+  if (store.records) app.use("/api/v1", recordsRoutes(store.authenticate, store.records));
   if (store.coordination) app.use("/api/v1", coordinationRoutes(store.authenticate, store.coordination));
   if (store.family) app.use("/api/v1", familyRoutes(store.authenticate, store.family));
   app.use((_request, response) => response.status(404).json({ error: { code: "NOT_FOUND" } }));

@@ -52,3 +52,11 @@ TEST_PASSWORD_B=
 Run `node --env-file=.env.hosted-test apps/api/test/hosted-profile.mjs`. The check signs in both users, confirms each receives their own profile, rejects an invalid bearer token, and checks that the hosted Data API hides the other profile. Use the development project and test identities for this check. The family database regression checks run via `supabase db query --linked -f supabase/tests/families.sql` and roll back their synthetic data.
 
 Run `supabase db query --linked -f supabase/tests/coordination.sql` to verify hosted coordination permissions, recurrence, and shopping changes. The test transaction rolls back all synthetic data.
+
+## Assets, private files, and reminders
+
+Open **Household Assets** in a family workspace to register assets, record warranty and maintenance dates, and log service. **Document Vault** and **Health Records** are personal by default. Select a family in the sidebar to grant a specific member read access. Appointments stay personal. The calendar includes warranty, maintenance, renewal, and appointment dates.
+
+Metadata and the in-app inbox work with the existing publishable key. To enable private invoice and vault files, add `SUPABASE_SECRET_KEY` to the ignored `apps/api/.env` and restart Express. Copy the secret key from the development project's API Keys page. Keep it on the API server. For file validation and account isolation, use synthetic PDFs and images. Uploads accept one PDF, JPEG, or PNG per record or asset, up to 5 MB. The quota is 25 MB per person's vault or family's invoices.
+
+Supabase Cron creates in-app notices every five minutes. Configure the optional dispatch worker for physical file cleanup and Firebase Android delivery using the [deployment guide](docs/DEPLOYMENT.md). Test the hosted rules with `supabase db query --linked -f supabase/tests/records_and_reminders.sql`. This rolls back its synthetic data.

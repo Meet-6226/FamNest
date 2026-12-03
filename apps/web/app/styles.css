@@ -136,3 +136,12 @@ summary { cursor: pointer; }
 .theme-toggle { width: 40px; padding: 0; }
 .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
 [data-theme="dark"] .theme-sun { display: block; }
+.sidebar { overflow-y: auto; }
+.records-nav { border-top: 1px solid var(--border); padding-top: 10px; }
+.records-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 12px; }
+.record-card { padding: 14px; display: grid; gap: 7px; color: var(--ink); }
+.record-card[aria-current] { border-color: var(--accent); }
+.record-card:hover { background: var(--subtle); text-decoration: none; }
+.record-details textarea { min-height: 85px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.records-split { grid-template-columns: minmax(0,1.5fr) minmax(250px,1fr); }
+@media (max-width: 760px) { .records-split { grid-template-columns: minmax(0,1fr); } }

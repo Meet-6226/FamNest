@@ -1,6 +1,13 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+import 'api.dart';
+import 'entry_dialog.dart';
+import 'push.dart';
+import 'records.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +16,6 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const callback = 'app.famnest://auth/callback';
-const apiUrl = String.fromEnvironment('API_URL');
 const googleEnabled = bool.fromEnvironment('GOOGLE_SIGN_IN');
 
 class SecureSession extends LocalStorage {
@@ -39,7 +45,7 @@ bool validEndpoint(String value) {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const url = String.fromEnvironment('SUPABASE_URL');
+  const url = supabaseUrl;
   const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
   if (!validEndpoint(url) || key.isEmpty || !validEndpoint(apiUrl)) {
     runApp(
@@ -60,10 +66,22 @@ Future<void> main() async {
     publishableKey: key,
     authOptions: const FlutterAuthClientOptions(localStorage: SecureSession()),
   );
+  FirebaseMessaging? messaging;
+  try {
+    messaging = await configurePush();
+  } on Exception {
+    // An unconfigured messaging integration must not block account access.
+  }
   final router = GoRouter(
     routes: [
       GoRoute(path: '/', builder: (_, _) => const AccountScreen()),
       GoRoute(path: '/families', builder: (_, _) => const FamilyScreen()),
+      GoRoute(path: '/reminders', builder: (_, _) => const ReminderScreen()),
+      GoRoute(
+        path: '/records',
+        builder: (_, state) =>
+            RecordsScreen(family: state.uri.queryParameters['family']),
+      ),
       GoRoute(
         path: '/workspace',
         builder: (_, state) =>
@@ -73,6 +91,7 @@ Future<void> main() async {
   );
   runApp(
     ProviderScope(
+      overrides: [messagingProvider.overrideWithValue(messaging)],
       child: MaterialApp.router(
         title: 'FamNest',
         routerConfig: router,
@@ -81,19 +100,32 @@ Future<void> main() async {
       ),
     ),
   );
+  if (messaging != null) {
+    void openInbox(RemoteMessage message) {
+      if (message.data['reminderId'] != null &&
+          Supabase.instance.client.auth.currentSession != null) {
+        router.go('/reminders');
+      }
+    }
+
+    FirebaseMessaging.onMessageOpenedApp.listen(openInbox);
+    unawaited(
+      messaging.getInitialMessage().then((message) {
+        if (message != null) openInbox(message);
+      }, onError: (Object _) {}),
+    );
+  }
 }
 
-final authProvider = Provider((ref) => Supabase.instance.client.auth);
-final dioProvider = Provider((ref) {
-  final dio = Dio(
-    BaseOptions(
-      baseUrl: apiUrl,
-      connectTimeout: const Duration(seconds: 12),
-      receiveTimeout: const Duration(seconds: 12),
-    ),
+final messagingProvider = Provider<FirebaseMessaging?>((ref) => null);
+final pushProvider = Provider<AndroidPush?>((ref) {
+  final messaging = ref.watch(messagingProvider);
+  if (messaging == null) return null;
+  return AndroidPush(
+    messaging,
+    ref.watch(dioProvider),
+    () => ref.read(authProvider).currentSession,
   );
-  ref.onDispose(dio.close);
-  return dio;
 });
 
 enum AuthForm { login, register, forgot, reset }
@@ -122,6 +154,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     super.initState();
     final auth = ref.read(authProvider);
     session = auth.currentSession;
+    unawaited(restorePush());
     subscription = auth.onAuthStateChange.listen(
       (state) {
         final changedUser = state.session?.user.id != session?.user.id;
@@ -150,6 +183,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
     if (session != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => loadProfile());
+    }
+  }
+
+  Future<void> restorePush() async {
+    try {
+      await ref.read(pushProvider)?.resume();
+    } on Exception {
+      // Push registration can be retried without interrupting sign-in.
     }
   }
 
@@ -316,10 +357,35 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     onPressed: busy ? null : () => context.push('/workspace'),
                     child: const Text('Personal tasks and agenda'),
                   ),
+                  OutlinedButton(
+                    onPressed: busy ? null : () => context.push('/records'),
+                    child: const Text('Document vault and health records'),
+                  ),
+                  OutlinedButton(
+                    onPressed: busy ? null : () => context.push('/reminders'),
+                    child: const Text('Reminder inbox'),
+                  ),
+                  if (ref.watch(pushProvider) != null)
+                    OutlinedButton(
+                      onPressed: busy
+                          ? null
+                          : () => perform(() async {
+                              await ref.read(pushProvider)?.enable();
+                              if (mounted) {
+                                setState(
+                                  () => message =
+                                      'Reminders enabled on this device.',
+                                );
+                              }
+                            }),
+                      child: const Text('Enable Android reminders'),
+                    ),
                   TextButton(
                     onPressed: busy
                         ? null
                         : () => perform(() async {
+                            await ref.read(pushProvider)?.detach();
+                            if (!mounted) return;
                             await ref
                                 .read(authProvider)
                                 .signOut(scope: SignOutScope.local);
@@ -528,6 +594,15 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                 ),
                 child: const Text('Tasks, shopping, and agenda'),
               ),
+              OutlinedButton(
+                onPressed: () => context.push(
+                  Uri(
+                    path: '/records',
+                    queryParameters: {'family': family},
+                  ).toString(),
+                ),
+                child: const Text('Assets and records'),
+              ),
               const Text('Members'),
               for (final member in members)
                 ListTile(
@@ -582,7 +657,11 @@ class CoordinationScreen extends ConsumerStatefulWidget {
 }
 
 class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
-  final title = TextEditingController();
+  RealtimeChannel? channel;
+  Timer? refresh;
+  List<Map<String, dynamic>> members = [];
+  List<Map<String, dynamic>> extraAgenda = [];
+  bool manager = false;
   Map<String, dynamic>? overview;
   String? message;
   bool busy = false;
@@ -595,12 +674,39 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => perform());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(perform());
+      final family = widget.family;
+      if (family == null) return;
+      channel = Supabase.instance.client
+          .channel('workspace:$family')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'workspace_signals',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'family_id',
+              value: family,
+            ),
+            callback: (_) => unawaited(perform()),
+          )
+          .subscribe();
+      refresh = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => unawaited(perform()),
+      );
+    });
   }
 
   @override
   void dispose() {
-    title.dispose();
+    refresh?.cancel();
+    final subscription = channel;
+    if (subscription != null) {
+      unawaited(Supabase.instance.client.removeChannel(subscription));
+    }
     super.dispose();
   }
 
@@ -619,27 +725,36 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
       busy = true;
       message = null;
     });
-    final dio = ref.read(dioProvider);
-    final headers = {'Authorization': 'Bearer ${session.accessToken}'};
+    final api = ref.read(familyApiProvider);
     try {
       if (method != 'GET') {
-        await dio.request<void>(
-          '/api/v1$path',
-          data: {...scope, ...fields},
-          options: Options(method: method, headers: headers),
+        await api.request<Map<String, dynamic>>(
+          path,
+          method: method,
+          body: {...scope, ...fields},
         );
-        if (!mounted) return;
-        if (path == '/tasks') title.clear();
       }
-      final response = await dio.get<Map<String, dynamic>>(
-        '/api/v1/coordination',
-        queryParameters: scope,
-        options: Options(headers: headers),
-      );
+      final family = widget.family;
+      final data = await Future.wait([
+        api.request<Map<String, dynamic>>('/coordination', query: scope),
+        api.request<List<dynamic>>(
+          '/reminders/agenda',
+          query: {'target': ?family},
+        ),
+        if (family != null)
+          api.request<List<dynamic>>('/families/$family/members'),
+      ]);
       if (mounted) {
-        setState(
-          () => overview = response.data!['data'] as Map<String, dynamic>,
-        );
+        setState(() {
+          overview = data[0] as Map<String, dynamic>;
+          extraAgenda = entries(data[1]);
+          members = family == null ? [] : entries(data[2]);
+          manager = members.any(
+            (item) =>
+                item['id'] == session.user.id &&
+                (item['role'] == 'owner' || item['role'] == 'admin'),
+          );
+        });
       }
     } on DioException catch (error) {
       if (!mounted) return;
@@ -648,8 +763,15 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
             error.response?.statusCode == 401) {
           overview = null;
         }
-        message = 'Could not load or update this workspace. Check access and try again.';
+        message = FamilyApi.message(error);
       });
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() {
+          overview = null;
+          message = error.message;
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -662,6 +784,30 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
     if (value is! String) return '';
     final utc = DateTime.parse(value).toUtc().toIso8601String();
     return '${utc.replaceFirst('T', ' ').substring(0, 16)} UTC';
+  }
+
+  Future<void> add(
+    String path,
+    String heading,
+    String label, {
+    bool task = false,
+    bool event = false,
+    bool quantity = false,
+  }) async {
+    final values = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => EntryDialog(
+        heading: heading,
+        label: label,
+        task: task,
+        event: event,
+        quantity: quantity,
+        members: members,
+      ),
+    );
+    if (values != null && mounted) {
+      await perform(path: path, method: 'POST', fields: values);
+    }
   }
 
   @override
@@ -684,23 +830,11 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
               if (message case final text?) Text(text),
               if (overview != null) ...[
                 Text('Tasks', style: Theme.of(context).textTheme.titleLarge),
-                TextField(
-                  controller: title,
-                  maxLength: 120,
-                  decoration: const InputDecoration(labelText: 'Task name'),
-                ),
                 FilledButton(
                   onPressed: busy
                       ? null
-                      : () {
-                          if (title.text.trim().isNotEmpty) {
-                            perform(
-                              path: '/tasks',
-                              method: 'POST',
-                              fields: {'title': title.text.trim()},
-                            );
-                          }
-                        },
+                      : () =>
+                            add('/tasks', 'Add task', 'Task name', task: true),
                   child: const Text('Add task'),
                 ),
                 for (final task in entries(overview!['tasks']))
@@ -713,7 +847,8 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
                     ),
                     trailing:
                         task['completed_at'] == null &&
-                            (task['owner_id'] == actor ||
+                            (manager ||
+                                task['owner_id'] == actor ||
                                 task['assigned_to'] == actor)
                         ? TextButton(
                             onPressed: busy
@@ -731,8 +866,28 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
                     'Shopping',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () => add('/shopping-lists', 'New list', 'List name'),
+                    child: const Text('Create shopping list'),
+                  ),
                   for (final list in entries(overview!['lists'])) ...[
-                    ListTile(title: Text(list['name'] as String)),
+                    ListTile(
+                      title: Text(list['name'] as String),
+                      trailing: IconButton(
+                        tooltip: 'Add shopping item',
+                        onPressed: busy
+                            ? null
+                            : () => add(
+                                '/shopping-lists/${list['id']}/items',
+                                'Add item',
+                                'Item name',
+                                quantity: true,
+                              ),
+                        icon: const Icon(Icons.add),
+                      ),
+                    ),
                     for (final item in entries(list['items']))
                       CheckboxListTile(
                         title: Text(item['label'] as String),
@@ -755,12 +910,87 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
                   'Calendar agenda',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+                OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () => add(
+                          '/events',
+                          'New event',
+                          'Event name',
+                          event: true,
+                        ),
+                  child: const Text('Add calendar event'),
+                ),
+                for (final event in extraAgenda)
+                  ListTile(
+                    title: Text(event['title'] as String),
+                    subtitle: Text('${event['due_on']} · All day'),
+                  ),
                 for (final event in entries(overview!['events']))
                   ListTile(
                     title: Text(event['title'] as String),
                     subtitle: Text(dateLabel(event['starts_at'])),
                   ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final reminderInbox = FutureProvider.autoDispose<List<Map<String, dynamic>>>((
+  ref,
+) async {
+  final session = ref.watch(authProvider).currentSession;
+  if (session == null) throw StateError('Sign in to view reminders.');
+  final response = await ref
+      .watch(dioProvider)
+      .get<Map<String, dynamic>>(
+        '/api/v1/reminders',
+        options: Options(
+          headers: {'Authorization': 'Bearer ${session.accessToken}'},
+        ),
+      );
+  final data = response.data!['data'] as Map<String, dynamic>;
+  return (data['inbox'] as List).cast<Map<String, dynamic>>();
+});
+
+class ReminderScreen extends ConsumerWidget {
+  const ReminderScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inbox = ref.watch(reminderInbox);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reminder inbox')),
+      body: inbox.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: TextButton(
+            onPressed: () => ref.invalidate(reminderInbox),
+            child: const Text('Reload reminders'),
+          ),
+        ),
+        data: (items) => RefreshIndicator(
+          onRefresh: () => ref.refresh(reminderInbox.future),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (items.isEmpty)
+                const ListTile(title: Text('No reminders yet.')),
+              for (final item in items)
+                ListTile(
+                  leading: Icon(
+                    item['read_at'] == null
+                        ? Icons.notifications
+                        : Icons.notifications_none,
+                  ),
+                  title: Text(item['title'] as String),
+                  subtitle: Text(item['due_on'] as String),
+                ),
             ],
           ),
         ),

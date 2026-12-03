@@ -10,7 +10,7 @@ import { RefreshWorkspace } from "./refresh";
 type Member = { id: string; name: string };
 type Task = { id: string; title: string; owner_id: string; assigned_to: string | null; due_at: string | null; cadence: string | null; completed_at: string | null };
 type Item = { id: string; label: string; quantity: string | null; purchased_at: string | null };
-type Event = { id: string; title: string; starts_at: string; ends_at: string; source: "task" | "event"; owner_id: string | null };
+type Event = { id: string; title: string; starts_at: string; ends_at: string; source: "task" | "event" | "renewal" | "appointment" | "warranty" | "maintenance"; owner_id: string | null };
 type Overview = { tasks: Task[]; lists: { id: string; name: string; items: Item[] }[]; events: Event[] };
 
 function WorkspaceForm({ action, view, family, target, list, className, children }: {
@@ -36,6 +36,8 @@ function Assignee({ members, current }: { members: Member[]; current?: string | 
 const dateTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const monthName = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" });
 const time = (value: string) => dateTime.format(new Date(value)) + " UTC";
+const sourceName = { task: "Task deadline", event: "Event", renewal: "Document renewal", appointment: "Appointment", warranty: "Warranty expiry", maintenance: "Maintenance" };
+const eventTime = (event: Event) => event.source === "task" || event.source === "event" ? time(event.starts_at) : "All day";
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
 function TaskBoard({ tasks, members, family, actor, manager }: {
@@ -183,7 +185,7 @@ function Calendar({ events, family, actor, manager, month }: {
       <section className="panel"><h2>Agenda</h2>
         {monthEvents.length === 0 && <p className="muted">No upcoming entries this month.</p>}
         {monthEvents.map(event => <div id={"entry-" + event.source + event.id} key={event.source + event.id} className="row">
-          <div><p>{event.title}</p><p className="muted small">{time(event.starts_at)} · {event.source === "task" ? "Task deadline" : "Event"}</p></div>
+          <div><p>{event.title}</p><p className="muted small">{eventTime(event)} · {sourceName[event.source]}</p></div>
           {event.source === "event" && (manager || event.owner_id === actor) &&
             <WorkspaceForm action="remove-event" view="calendar" family={family} target={event.id}><button className="secondary danger">Delete</button></WorkspaceForm>}
         </div>)}
@@ -215,7 +217,7 @@ function Summary({ overview, scope, members }: { overview: Overview; scope?: Fam
       <section className="panel">
         <h2>Coming up</h2>
         {overview.events.length === 0 && <p className="muted">Nothing on the agenda yet.</p>}
-        {overview.events.slice(0, 5).map(event => <div className="row" key={event.source + event.id}><span>{event.title}</span><small className="muted">{time(event.starts_at)}</small></div>)}
+        {overview.events.slice(0, 5).map(event => <div className="row" key={event.source + event.id}><span>{event.title}</span><small className="muted">{event.source === "task" || event.source === "event" ? eventTime(event) : event.starts_at.slice(0, 10) + " · " + sourceName[event.source]}</small></div>)}
         <Link href={workspaceHref("calendar", scope?.id)}>Open calendar</Link>
       </section>
       {scope && <section className="panel"><div className="cluster"><UsersRound size={17} aria-hidden /><h2>Family members</h2></div>
@@ -243,12 +245,22 @@ export default async function Workspace({ searchParams }: {
   const { data: families } = await familiesResponse.json() as { data: Family[] };
   const scope = families.find(item => item.id === query.family);
   const family = scope?.id;
-  const [response, membersResponse, session] = await Promise.all([
+  const [response, membersResponse, session, recordsResponse] = await Promise.all([
     familyRequest("/coordination" + (family ? "?family=" + family : "")),
     family ? familyRequest("/families/" + family + "/members") : null,
     (await authClient(false)).auth.getSession(),
+    familyRequest("/reminders/agenda" + (family ? "?target=" + family : "")),
   ]);
   const overview = response?.ok ? (await response.json() as { data: Overview }).data : null;
+  if (overview && recordsResponse?.ok) {
+    const { data } = await recordsResponse.json() as {
+      data: { source_type: Event["source"]; source_id: string; title: string; due_on: string }[];
+    };
+    overview.events = [...overview.events, ...data.map(item => ({
+      id: item.source_id, title: item.title, source: item.source_type,
+      starts_at: item.due_on + "T00:00:00Z", ends_at: item.due_on + "T00:00:00Z", owner_id: null,
+    }))].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  }
   const members: Member[] = membersResponse?.ok ? (await membersResponse.json()).data : [];
   const actor = session.data.session?.user.id;
   const manager = scope?.role === "owner" || scope?.role === "admin";
@@ -256,7 +268,7 @@ export default async function Workspace({ searchParams }: {
   const topAction = view === "calendar" ? ["Add event", "#new-event"] : view === "tasks" ? ["Add task", "#new-task"] : null;
 
   return <Shell active={view} family={scope} families={families} action={overview && topAction && <a className="button" href={topAction[1]}><Plus size={16} aria-hidden />{topAction[0]}</a>}>
-    {family && <RefreshWorkspace />}
+    {family && <RefreshWorkspace family={family} />}
     <div className="page-heading"><div><h1>{view === "overview" && scope ? scope.name : headings[view][0]}</h1><p className="muted">{headings[view][1]}</p></div></div>
     {query.family && !family && <p role="status" className="notice">That family workspace is unavailable.</p>}
     {query.failed && <p role="alert" className="notice error">Could not save the change. Check access and the entered values.</p>}
