@@ -466,6 +466,9 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
   final code = TextEditingController();
   List<Map<String, dynamic>> families = [];
   List<Map<String, dynamic>> members = [];
+  List<Map<String, dynamic>> invitations = [];
+  String? role;
+  FamilyApi get api => ref.read(familyApiProvider);
   String? selected;
   String? message;
   bool busy = true;
@@ -485,36 +488,152 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
     super.dispose();
   }
 
-  Future<dynamic> request(String path, {Map<String, String>? body}) async {
-    final session = ref.read(authProvider).currentSession;
-    if (session == null) throw StateError('Sign in to manage workspaces.');
-    final response = await ref
-        .read(dioProvider)
-        .request<Map<String, dynamic>>(
-          '/api/v1$path',
-          data: body,
-          options: Options(
-            method: body == null ? 'GET' : 'POST',
-            headers: {'Authorization': 'Bearer ${session.accessToken}'},
-          ),
-        );
-    return response.data!['data'];
-  }
-
   Future<void> load() async {
-    final data = (await request('/families') as List)
-        .cast<Map<String, dynamic>>();
-    if (mounted) setState(() => families = data);
-  }
-
-  Future<void> select(String id) async {
-    final data = (await request('/families/$id/members') as List)
+    final data = (await api.request<List<dynamic>>('/families'))
         .cast<Map<String, dynamic>>();
     if (!mounted) return;
     setState(() {
-      selected = id;
-      members = data;
+      families = data;
+      if (!families.any((family) => family['id'] == selected)) {
+        selected = null;
+        members = [];
+        invitations = [];
+        role = null;
+      }
     });
+  }
+
+  Future<void> select(String id) async {
+    final actor = api.session()?.user.id;
+    final people = (await api.request<List<dynamic>>('/families/$id/members'))
+        .cast<Map<String, dynamic>>();
+    final currentRole = people
+        .where((person) => person['id'] == actor)
+        .map((person) => person['role'] as String)
+        .firstOrNull;
+    final pending = currentRole == 'owner' || currentRole == 'admin'
+        ? (await api.request<List<dynamic>>('/families/$id/invitations'))
+              .cast<Map<String, dynamic>>()
+        : <Map<String, dynamic>>[];
+    if (!mounted) return;
+    setState(() {
+      selected = id;
+      members = people;
+      invitations = pending;
+      role = currentRole;
+    });
+  }
+
+  Future<void> change(
+    String path,
+    String method, {
+    Map<String, dynamic> body = const {},
+  }) async {
+    await run(() async {
+      await api.request<Map<String, dynamic>>(path, method: method, body: body);
+      await load();
+      final family = selected;
+      if (family != null && mounted) await select(family);
+    });
+  }
+
+  Future<void> invite(String family) async {
+    final values = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => const EntryDialog(
+        heading: 'Invite family member',
+        label: 'Verified email address',
+      ),
+    );
+    if (values == null || !mounted) return;
+    await run(() async {
+      final invitation = await api.request<Map<String, dynamic>>(
+        '/families/$family/invitations',
+        method: 'POST',
+        body: {'email': values['title']},
+      );
+      await select(family);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Invitation code'),
+          content: SelectableText(invitation['token'] as String),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  Future<void> manageMember(String family, Map<String, dynamic> member) async {
+    final id = member['id'] as String;
+    final self = id == api.session()?.user.id;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text(member['name'] as String),
+        children: [
+          if (role == 'owner') ...[
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, 'role'),
+              child: Text(
+                member['role'] == 'admin' ? 'Make member' : 'Make admin',
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, 'transfer'),
+              child: const Text('Transfer ownership'),
+            ),
+          ],
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, 'remove'),
+            child: Text(self ? 'Leave family' : 'Remove member'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'role') {
+      await change(
+        '/families/$family/members/$id',
+        'PATCH',
+        body: {'role': member['role'] == 'admin' ? 'member' : 'admin'},
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          action == 'transfer'
+              ? 'Transfer ownership?'
+              : self
+              ? 'Leave this family?'
+              : 'Remove this member?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (action == 'transfer') {
+      await change('/families/$family/transfer/$id', 'POST');
+    } else {
+      await change('/families/$family/members/$id', 'DELETE');
+    }
   }
 
   Future<void> run(
@@ -550,8 +669,11 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
     final value = controller.text.trim();
     if (value.isEmpty) return;
     await run(() async {
-      final result =
-          await request(path, body: {field: value}) as Map<String, dynamic>;
+      final result = await api.request<Map<String, dynamic>>(
+        path,
+        method: 'POST',
+        body: {field: value},
+      );
       if (!mounted) return;
       controller.clear();
       await load();
@@ -608,7 +730,39 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                 ListTile(
                   title: Text(member['name'] as String),
                   subtitle: Text(member['role'] as String),
+                  trailing:
+                      member['role'] != 'owner' &&
+                          (role == 'owner' ||
+                              member['id'] == api.session()?.user.id)
+                      ? IconButton(
+                          tooltip: 'Manage member',
+                          icon: const Icon(Icons.more_horiz),
+                          onPressed: busy
+                              ? null
+                              : () => manageMember(family, member),
+                        )
+                      : null,
                 ),
+              if (role == 'owner' || role == 'admin') ...[
+                OutlinedButton(
+                  onPressed: busy ? null : () => invite(family),
+                  child: const Text('Invite family member'),
+                ),
+                for (final invitation in invitations)
+                  ListTile(
+                    title: Text(invitation['email'] as String),
+                    subtitle: const Text('Pending invitation'),
+                    trailing: TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => change(
+                              '/families/$family/invitations/${invitation['id']}',
+                              'DELETE',
+                            ),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+              ],
             ],
             TextField(
               controller: name,
@@ -960,6 +1114,25 @@ final reminderInbox = FutureProvider.autoDispose<List<Map<String, dynamic>>>((
 class ReminderScreen extends ConsumerWidget {
   const ReminderScreen({super.key});
 
+  Future<void> markRead(BuildContext context, WidgetRef ref, String id) async {
+    try {
+      await ref
+          .read(familyApiProvider)
+          .request<Map<String, dynamic>>(
+            '/reminders/$id/read',
+            method: 'POST',
+            body: {},
+          );
+      ref.invalidate(reminderInbox);
+    } on Exception {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update the reminder.')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inbox = ref.watch(reminderInbox);
@@ -990,6 +1163,13 @@ class ReminderScreen extends ConsumerWidget {
                   ),
                   title: Text(item['title'] as String),
                   subtitle: Text(item['due_on'] as String),
+                  trailing: item['read_at'] == null
+                      ? TextButton(
+                          onPressed: () =>
+                              markRead(context, ref, item['id'] as String),
+                          child: const Text('Mark as read'),
+                        )
+                      : null,
                 ),
             ],
           ),

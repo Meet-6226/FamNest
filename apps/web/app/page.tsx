@@ -58,7 +58,10 @@ export default async function Home({ searchParams }: {
       </div>
       <section className="panel">
         <h2>Account data</h2>
-        <a className="button secondary w-fit" href="/settings/export" download>Export personal data</a>
+        <div className="cluster">
+          <a className="button secondary" href="/settings/export" download>Export personal data</a>
+          <a className="button secondary" href="/settings/tasks.csv" download>Export personal tasks (CSV)</a>
+        </div>
         <details><summary>Delete account</summary>
           <form action={deleteAccount}>
             <p className="muted">Personal data will be removed. Shared household activity will stay with the family.</p>

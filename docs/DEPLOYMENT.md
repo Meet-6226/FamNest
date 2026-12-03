@@ -37,3 +37,13 @@ Configure `SUPABASE_SECRET_KEY` and a random `REMINDER_WORKER_SECRET` of at leas
 For Android testing, register package `app.famnest.famnest` in an existing Firebase project and enable Cloud Messaging. Set `FAMNEST_FCM_ENABLED=true` and configure Application Default Credentials for the API with a service account authorized to send FCM. On a developer machine, `GOOGLE_APPLICATION_CREDENTIALS` can point to a local file outside the checkout. Pass `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `FIREBASE_API_KEY` as Flutter `--dart-define` arguments from the registered Android app. Sign in to FamNest, choose **Enable Android reminders**, grant the OS permission, then verify a generic notification opens the authorized inbox. [Firebase Admin Messaging](https://firebase.google.com/docs/reference/admin/node/firebase-admin.messaging)
 
 Run the cleanup worker even in an environment without FCM when private uploads are enabled. Deleted records stop authorizing downloads immediately. The worker purges their inaccessible objects and expired reservations. Keep this deployment on a development project until real object transfers, cleanup, and Android delivery have been verified.
+
+## Release rehearsal
+
+Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build -w @famnest/web`. Install the Playwright browser with `npm exec -w @famnest/web -- playwright install chromium`, then run `npm run test:e2e -w @famnest/web`. Run `flutter pub get --enforce-lockfile`, `flutter analyze`, and `flutter test` from `apps/mobile`. The GitHub **Verify FamNest** workflow runs these on push and pull request.
+
+The repository's Render blueprint describes a free Express web service. For Vercel, select `apps/web` as the Next.js project root and allow installation from the repository npm workspace. Configure the API's hosted Supabase settings and the web app's Supabase settings, API URL, and exact HTTPS web origin. Add the deployed Auth callbacks to Supabase. [Render Express deployment](https://render.com/docs/deploy-node-express-app) · [Vercel monorepos](https://vercel.com/docs/monorepos)
+
+To produce a debug APK from GitHub Actions, supply the repository variables `FAMNEST_DEMO_API_URL`, `FAMNEST_DEMO_SUPABASE_URL` and `FAMNEST_DEMO_SUPABASE_PUBLISHABLE_KEY`, then run the workflow manually. Use the resulting APK for authorized testers. Local Android builds can use the emulator API address documented in the README. [Flutter APK build and installation](https://docs.flutter.dev/deployment/android#build-an-apk)
+
+Use two synthetic test accounts and record observed outcomes in the [release checklist](RELEASE.md). Keep hosted deploys, APK links, and credentials out of verification logs.

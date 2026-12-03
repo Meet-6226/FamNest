@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,14 +94,19 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
     try {
       await action();
     } on Exception catch (failure) {
-      if (mounted) setState(() => error = FamilyApi.message(failure));
-    } on StateError catch (failure) {
       if (mounted) {
         setState(() {
-          items = [];
+          if (failure is DioException &&
+              (failure.response?.statusCode == 401 ||
+                  (kind == RecordKind.asset &&
+                      failure.response?.statusCode == 404))) {
+            items = [];
+          }
           error = FamilyApi.message(failure);
         });
       }
+    } on StateError catch (failure) {
+      if (mounted) setState(() => error = FamilyApi.message(failure));
     } finally {
       if (mounted) setState(() => busy = false);
     }

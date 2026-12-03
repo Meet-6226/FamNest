@@ -55,3 +55,9 @@ Use `POST /tasks`, `POST /tasks/{id}/complete`, `POST /tasks/{id}/assign`, and `
 - Vault records use `GET /vault?kind=document|health|appointment&query=<title>` and `POST /vault`, `PATCH /vault/{id}`, or `DELETE /vault/{id}`. Grant and revoke named members via `POST` and `DELETE /vault/{id}/grants` with family and recipient IDs. Appointments remain owner-only.
 - Upload a PDF, JPEG, or PNG with `POST /private-files/{asset|record}/{id}/upload` and a raw `application/octet-stream` body. Family admins attach asset invoices and vault owners attach their own files. `POST /private-files/{asset|record}/{id}/download` issues a 60-second attachment URL after authorization.
 - `GET /reminders` returns the current user's inbox and push preference. `GET /reminders/agenda` projects private renewal and appointment dates. Pass `target=<family-id>` for authorized warranty and maintenance dates. Use `POST /reminders/{id}/read`, `POST /reminders/read-all`, and `PATCH /reminders/preferences`. POST and DELETE `/reminders/devices` register and remove Android tokens.
+
+## Release account and collaboration routes
+
+`GET /profile/export` returns the caller's personal metadata as an attachment. The web settings page also provides a UTF-8 CSV of personal tasks. `DELETE /profile/account` accepts `{"confirmation":"DELETE MY ACCOUNT"}`, requires a recently verified sign-in, and refuses to delete an account that owns a family. It requires the API's server-only Supabase key.
+
+Workspace Realtime sends RLS-protected change signals. The web client subscribes through `GET /workspace/updates?family=<uuid>`, which reads the session on the server and forwards invalidations over server-sent events. Android listens to the same signal table using its existing session. Clients fetch content separately through Express.

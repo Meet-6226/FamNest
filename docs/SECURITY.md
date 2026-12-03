@@ -35,3 +35,9 @@ Require recent authentication for export, transfer and account deletion. Block d
 Vault records start owner-only. Named family grants provide read access while both people remain members. Removing either member clears the grant. Appointments are personal, and in-app reminder reads and push claims revalidate their current sources. The push body contains a generic notice and an opaque inbox ID.
 
 The API receives up to five million bytes, parses PDFs and re-encodes bounded JPEG and PNG images before storing them. PDFs are served as attachments. The private bucket has no authenticated-user write policy. The API signs a 60-second URL only after a database access check. Upload reservations serialize quota changes. The cleanup worker removes objects whose parent record was deleted and files stranded by expired reservations.
+
+## Release controls
+
+Workspace Realtime publishes an opaque family ID and change time. PostgreSQL grants reads only to current members. The web session keeps its access token on the server and streams invalidation events without carrying record content. Both clients refresh through the authorized API. Personal and vault changes produce no workspace signal.
+
+Account export contains the caller's personal metadata. Deletion requires a recent verified sign-in and explicit confirmation. A database trigger prevents deleting owners before their workspaces have been transferred or removed. Deletion revokes memberships, deletes personal tasks, events and vault records, and lets shared household history remain with its workspace.

@@ -2,7 +2,7 @@
 
 FamNest is a shared family workspace with personal accounts, a responsive Next.js frontend, a native Flutter Android app, one Express API and Supabase Auth and PostgreSQL.
 
-The foundation implements registration, email verification, sign-in, password recovery, sign-out and profile read/update. The web app passes its Supabase access token to the API from the server. Android keeps its session in secure storage and calls the same API. SQL provisions each profile from its Auth identity and enforces owner-only access. Family workspaces, one-time invitations and member administration are available on web. Android supports workspace listing, creation, viewing members and joining by code. The web workspace now includes tasks, shopping lists, and a calendar agenda. Android supports task creation and completion, shopping purchase toggles, and reading the agenda. The remaining product modules are planned in the [roadmap](docs/ROADMAP.md).
+The foundation implements registration, email verification, sign-in, password recovery, sign-out and profile read/update. The web app passes its Supabase access token to the API from the server. Android keeps its session in secure storage and calls the same API. SQL provisions each profile from its Auth identity and enforces owner-only access. Family workspaces, one-time invitations and member administration are available on web. Android supports workspace listing, creation, viewing members and joining by code. The web workspace now includes tasks, shopping lists, and a calendar agenda. Android supports personal and family tasks, shared shopping, calendar entries, household assets, private records and appointments, file and camera uploads, and the reminder inbox. See the [release checklist](docs/RELEASE.md) for the two-device rehearsal and configuration-dependent checks.
 
 ## Start locally
 
@@ -34,7 +34,7 @@ Google sign-in requires configuring the Google provider in Supabase and the prov
 
 Run `npm run typecheck`, `npm test`, and `npm run build -w @famnest/web`. From `apps/mobile`, run `flutter analyze` and `flutter test`. With the hosted development project configured, create and verify two synthetic accounts, edit one profile on web, reopen it on Android, check account isolation, then exercise recovery and logout on both devices. The Supertest tests exercise routing with a test identity adapter. The development project is required to verify real tokens, RLS and email flows.
 
-The [architecture](docs/ARCHITECTURE.md), [API proposal](docs/API.md) and [deployment plan](docs/DEPLOYMENT.md) cover future phases. The API exposes profile, family invitation, and coordination routes, plus `GET /health`. Prisma, production deployment and account deletion are pending.
+The [architecture](docs/ARCHITECTURE.md), [API proposal](docs/API.md) and [deployment plan](docs/DEPLOYMENT.md) cover future phases. The API exposes profile, family invitation, and coordination routes, plus `GET /health`. Web settings support personal JSON and task CSV exports, and account deletion with a recent session and server storage configuration. Application queries currently use PostgreSQL RPCs and Supabase RLS.
 
 ### Hosted API smoke test
 
