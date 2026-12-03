@@ -35,3 +35,18 @@ Google sign-in requires configuring the Google provider in Supabase and the prov
 Run `npm run typecheck`, `npm test`, and `npm run build -w @famnest/web`. From `apps/mobile`, run `flutter analyze` and `flutter test`. With the hosted development project configured, create and verify two synthetic accounts, edit one profile on web, reopen it on Android, check account isolation, then exercise recovery and logout on both devices. The Supertest tests exercise routing with a test identity adapter. The development project is required to verify real tokens, RLS and email flows.
 
 The [architecture](docs/ARCHITECTURE.md), [API proposal](docs/API.md) and [deployment plan](docs/DEPLOYMENT.md) cover future phases. The implemented business API currently exposes `GET /api/v1/profile` and `PATCH /api/v1/profile`, plus `GET /health`. Prisma, production deployment and account deletion are pending.
+
+### Hosted API smoke test
+
+With Express running against the hosted development project, create two verified synthetic accounts. Put the following values in a private, ignored file named `.env.hosted-test` at the repository root.
+
+```dotenv
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+TEST_EMAIL_A=
+TEST_PASSWORD_A=
+TEST_EMAIL_B=
+TEST_PASSWORD_B=
+```
+
+Run `node --env-file=.env.hosted-test apps/api/test/hosted-profile.mjs`. The check signs in both users, confirms each receives their own profile, rejects an invalid bearer token, and checks that the hosted Data API hides the other profile. Use the development project and test identities for this check.
