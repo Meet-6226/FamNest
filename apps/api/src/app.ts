@@ -1,4 +1,5 @@
 import express from "express";
+import { familyRoutes, type FamilyStore } from "./families.ts";
 import { z } from "zod";
 import type { Request } from "express";
 
@@ -26,7 +27,7 @@ function accessToken(request: Request) {
   return /^Bearer ([^\s]+)$/i.exec(request.get("authorization") ?? "")?.[1];
 }
 
-export function createApp(store: ProfileStore) {
+export function createApp(store: ProfileStore & { family?: FamilyStore }) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "16kb" }));
@@ -55,6 +56,7 @@ export function createApp(store: ProfileStore) {
     }
     response.json({ data: await store.profile(token, userId, update.data) });
   });
+  if (store.family) app.use("/api/v1", familyRoutes(store.authenticate, store.family));
   app.use((_request, response) => response.status(404).json({ error: { code: "NOT_FOUND" } }));
   app.use(((error: unknown, _request, response, _next) => {
     const type = error && typeof error === "object" && "type" in error ? error.type : null;

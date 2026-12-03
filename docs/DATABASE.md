@@ -32,3 +32,7 @@ Create family and owner membership together. Lock family rows for owner transfer
 Cascade child rows on parent deletion, including reminders and grants. Queue durable object deletion before removing file metadata. Reconcile expired reservations, unreferenced objects and failed deletes. The worker locks eligible deliveries using FOR UPDATE SKIP LOCKED, leases them, rechecks source access and preferences, then delivers. Apply capped exponential backoff and terminal failure. A crash after FCM accepts a message can repeat a push. Include a stable delivery ID for client deduplication. The inbox has one durable occurrence.
 
 Index membership by user/family, grants by recipient/resource, tasks by family/due_at and reminders by due_at. Add a partial delivery index on next_attempt_at for pending/retry states. Index searchable titles as modules land. Apply authorization before search ranking, counts and pagination.
+
+## Implemented family schema
+
+The Phase 2 migration stores the owner as a membership role and enforces at most one owner with a partial unique index. A transaction creates the workspace with its owner, and the ownership-transfer transaction replaces that owner in two ordered updates. Direct table access is denied. The authenticated database command checks the current identity, role and invitation inside the transaction. This also enforces the same rules for requests made directly through the Supabase Data API.

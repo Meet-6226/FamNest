@@ -61,7 +61,10 @@ Future<void> main() async {
     authOptions: const FlutterAuthClientOptions(localStorage: SecureSession()),
   );
   final router = GoRouter(
-    routes: [GoRoute(path: '/', builder: (_, _) => const AccountScreen())],
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => const AccountScreen()),
+      GoRoute(path: '/families', builder: (_, _) => const FamilyScreen()),
+    ],
   );
   runApp(
     ProviderScope(
@@ -300,6 +303,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       onPressed: loadProfile,
                       child: const Text('Load profile'),
                     ),
+                  OutlinedButton(
+                    onPressed: busy ? null : () => context.push('/families'),
+                    child: const Text('Family workspaces'),
+                  ),
                   TextButton(
                     onPressed: busy
                         ? null
@@ -366,6 +373,182 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class FamilyScreen extends ConsumerStatefulWidget {
+  const FamilyScreen({super.key});
+
+  @override
+  ConsumerState<FamilyScreen> createState() => _FamilyScreenState();
+}
+
+class _FamilyScreenState extends ConsumerState<FamilyScreen> {
+  final name = TextEditingController();
+  final code = TextEditingController();
+  List<Map<String, dynamic>> families = [];
+  List<Map<String, dynamic>> members = [];
+  String? selected;
+  String? message;
+  bool busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => run(load, initial: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<dynamic> request(String path, {Map<String, String>? body}) async {
+    final session = ref.read(authProvider).currentSession;
+    if (session == null) throw StateError('Sign in to manage workspaces.');
+    final response = await ref
+        .read(dioProvider)
+        .request<Map<String, dynamic>>(
+          '/api/v1$path',
+          data: body,
+          options: Options(
+            method: body == null ? 'GET' : 'POST',
+            headers: {'Authorization': 'Bearer ${session.accessToken}'},
+          ),
+        );
+    return response.data!['data'];
+  }
+
+  Future<void> load() async {
+    final data = (await request('/families') as List)
+        .cast<Map<String, dynamic>>();
+    if (mounted) setState(() => families = data);
+  }
+
+  Future<void> select(String id) async {
+    final data = (await request('/families/$id/members') as List)
+        .cast<Map<String, dynamic>>();
+    if (!mounted) return;
+    setState(() {
+      selected = id;
+      members = data;
+    });
+  }
+
+  Future<void> run(
+    Future<void> Function() operation, {
+    bool initial = false,
+  }) async {
+    if (!mounted || (busy && !initial)) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      await operation();
+    } on DioException {
+      if (mounted) {
+        setState(
+          () =>
+              message = 'The request failed. Check your access and try again.',
+        );
+      }
+    } on StateError catch (error) {
+      if (mounted) setState(() => message = error.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> submit(
+    String path,
+    String field,
+    TextEditingController controller,
+  ) async {
+    final value = controller.text.trim();
+    if (value.isEmpty) return;
+    await run(() async {
+      final result =
+          await request(path, body: {field: value}) as Map<String, dynamic>;
+      if (!mounted) return;
+      controller.clear();
+      await load();
+      if (!mounted) return;
+      if (path == '/invitations/reject') {
+        setState(() => message = 'Invitation declined.');
+      } else {
+        await select(result['id'] as String);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Family workspaces')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            if (message case final text?)
+              Semantics(liveRegion: true, child: Text(text)),
+            for (final family in families)
+              ListTile(
+                title: Text(family['name'] as String),
+                subtitle: Text(family['role'] as String),
+                selected: selected == family['id'],
+                onTap: busy
+                    ? null
+                    : () => run(() => select(family['id'] as String)),
+              ),
+            if (selected != null) ...[
+              const Text('Members'),
+              for (final member in members)
+                ListTile(
+                  title: Text(member['name'] as String),
+                  subtitle: Text(member['role'] as String),
+                ),
+            ],
+            TextField(
+              controller: name,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Family name'),
+            ),
+            FilledButton(
+              onPressed: busy ? null : () => submit('/families', 'name', name),
+              child: const Text('Create family'),
+            ),
+            TextField(
+              controller: code,
+              maxLength: 64,
+              decoration: const InputDecoration(labelText: 'Invitation code'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => submit('/invitations/accept', 'token', code),
+              child: const Text('Accept invitation'),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => submit('/invitations/reject', 'token', code),
+              child: const Text('Decline invitation'),
+            ),
+            if (message != null)
+              TextButton(
+                onPressed: busy ? null : () => run(load),
+                child: const Text('Reload workspaces'),
+              ),
+          ],
         ),
       ),
     );

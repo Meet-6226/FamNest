@@ -22,6 +22,9 @@ createApp({
     if (error && ![400, 401, 403, 422].includes(error.status ?? 0)) throw error;
     return data.user?.id ?? null;
   },
+  async family(token, params) {
+    return supabase(token).rpc("family_command", params);
+  },
   async profile(token, userId, update) {
     const table = supabase(token).from("profiles");
     const query = update

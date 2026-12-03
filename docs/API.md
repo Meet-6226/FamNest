@@ -38,3 +38,7 @@ Authorization: Bearer <access_token>
 ```
 
 Errors return {"error":{"code":"VERSION_CONFLICT","message":"This item changed. Reload and try again.","requestId":"…"}}. Use 400 for malformed input, 401 for expired identity, 403 for a forbidden action on a visible resource, 404 for invisible or missing records, 413 for oversized bodies, 415 for unsupported content, 409 for storage quota or version conflicts and 429 for throttling. Freeze endpoint-specific OpenAPI schemas with each implementation milestone.
+
+## Implemented family routes
+
+The family API is live on the development schema. Workspace selection uses `GET /families`, which returns each current membership with the workspace name and role. Ownership transfer uses `POST /families/{id}/transfer/{userId}`. Deletion requires a JSON body with `{"confirmation":"DELETE"}`. Family and invitation mutations other than creation use status 200 with an ID. Invitation creation returns the one-time code, while invitation listing returns pending recipient addresses and expiration times. Share the code manually or use the web invitation link after the recipient signs in.

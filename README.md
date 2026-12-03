@@ -2,7 +2,7 @@
 
 FamNest is a shared family workspace with personal accounts, a responsive Next.js frontend, a native Flutter Android app, one Express API and Supabase Auth and PostgreSQL.
 
-The foundation implements registration, email verification, sign-in, password recovery, sign-out and profile read/update. The web app passes its Supabase access token to the API from the server. Android keeps its session in secure storage and calls the same API. SQL provisions each profile from its Auth identity and enforces owner-only access. Family management and other product modules are planned in the [roadmap](docs/ROADMAP.md).
+The foundation implements registration, email verification, sign-in, password recovery, sign-out and profile read/update. The web app passes its Supabase access token to the API from the server. Android keeps its session in secure storage and calls the same API. SQL provisions each profile from its Auth identity and enforces owner-only access. Family workspaces, one-time invitations and member administration are available on web. Android supports workspace listing, creation, viewing members and joining by code. Household coordination and other product modules are planned in the [roadmap](docs/ROADMAP.md).
 
 ## Start locally
 
@@ -34,7 +34,7 @@ Google sign-in requires configuring the Google provider in Supabase and the prov
 
 Run `npm run typecheck`, `npm test`, and `npm run build -w @famnest/web`. From `apps/mobile`, run `flutter analyze` and `flutter test`. With the hosted development project configured, create and verify two synthetic accounts, edit one profile on web, reopen it on Android, check account isolation, then exercise recovery and logout on both devices. The Supertest tests exercise routing with a test identity adapter. The development project is required to verify real tokens, RLS and email flows.
 
-The [architecture](docs/ARCHITECTURE.md), [API proposal](docs/API.md) and [deployment plan](docs/DEPLOYMENT.md) cover future phases. The implemented business API currently exposes `GET /api/v1/profile` and `PATCH /api/v1/profile`, plus `GET /health`. Prisma, production deployment and account deletion are pending.
+The [architecture](docs/ARCHITECTURE.md), [API proposal](docs/API.md) and [deployment plan](docs/DEPLOYMENT.md) cover future phases. The API exposes profile, family and invitation routes, plus `GET /health`. Prisma, production deployment and account deletion are pending.
 
 ### Hosted API smoke test
 
@@ -49,4 +49,4 @@ TEST_EMAIL_B=
 TEST_PASSWORD_B=
 ```
 
-Run `node --env-file=.env.hosted-test apps/api/test/hosted-profile.mjs`. The check signs in both users, confirms each receives their own profile, rejects an invalid bearer token, and checks that the hosted Data API hides the other profile. Use the development project and test identities for this check.
+Run `node --env-file=.env.hosted-test apps/api/test/hosted-profile.mjs`. The check signs in both users, confirms each receives their own profile, rejects an invalid bearer token, and checks that the hosted Data API hides the other profile. Use the development project and test identities for this check. The family database regression checks run via `supabase db query --linked -f supabase/tests/families.sql` and roll back their synthetic data.
