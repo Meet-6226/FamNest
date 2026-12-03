@@ -42,3 +42,9 @@ Errors return {"error":{"code":"VERSION_CONFLICT","message":"This item changed. 
 ## Implemented family routes
 
 The family API is live on the development schema. Workspace selection uses `GET /families`, which returns each current membership with the workspace name and role. Ownership transfer uses `POST /families/{id}/transfer/{userId}`. Deletion requires a JSON body with `{"confirmation":"DELETE"}`. Family and invitation mutations other than creation use status 200 with an ID. Invitation creation returns the one-time code, while invitation listing returns pending recipient addresses and expiration times. Share the code manually or use the web invitation link after the recipient signs in.
+
+## Implemented coordination routes
+
+`GET /coordination?family=<uuid>` returns tasks, active shopping lists with items, and an ordered calendar agenda for that family. Omit the family to read personal tasks and events. The agenda covers the previous day through the upcoming 90 days and projects open task deadlines from the original tasks. The overview caps tasks and agenda entries at 100 each, shopping lists at 30, and items at 100 per list.
+
+Use `POST /tasks`, `POST /tasks/{id}/complete`, `POST /tasks/{id}/assign`, and `DELETE /tasks/{id}`. A recurring task requires a due time. Completion retains prior occurrences, creates at most one successor, and keeps the original UTC day of the month where possible. Use `POST /shopping-lists`, `POST /shopping-lists/{id}/archive`, and `POST /shopping-lists/{id}/items`. PATCH an individual item with a boolean `purchased` value or DELETE it. Use `POST /events` and `DELETE /events/{id}` for timed manual events. Mutations accept selected scope in the JSON `family` field. Timestamps are ISO 8601 instants.

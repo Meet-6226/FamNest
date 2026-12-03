@@ -22,4 +22,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/families"] };
+export const config = { matcher: ["/", "/families", "/workspace"] };

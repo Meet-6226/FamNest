@@ -36,3 +36,7 @@ Index membership by user/family, grants by recipient/resource, tasks by family/d
 ## Implemented family schema
 
 The Phase 2 migration stores the owner as a membership role and enforces at most one owner with a partial unique index. A transaction creates the workspace with its owner, and the ownership-transfer transaction replaces that owner in two ordered updates. Direct table access is denied. The authenticated database command checks the current identity, role and invitation inside the transaction. This also enforces the same rules for requests made directly through the Supabase Data API.
+
+## Implemented coordination schema
+
+The current migration adds tasks, shopping lists and items, and timed calendar events. Family mutations serialize with membership changes on the workspace row. Task completion locks the occurrence and persists its completion and successor together. The unique predecessor protects against duplicate recurrence. A departure trigger clears open task assignments. UTC recurrence and an agenda view are the initial implementation. Family web pages refresh while visible and on focus.

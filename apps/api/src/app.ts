@@ -1,4 +1,5 @@
 import express from "express";
+import { coordinationRoutes, type CoordinationStore } from "./coordination.ts";
 import { familyRoutes, type FamilyStore } from "./families.ts";
 import { z } from "zod";
 import type { Request } from "express";
@@ -27,7 +28,7 @@ function accessToken(request: Request) {
   return /^Bearer ([^\s]+)$/i.exec(request.get("authorization") ?? "")?.[1];
 }
 
-export function createApp(store: ProfileStore & { family?: FamilyStore }) {
+export function createApp(store: ProfileStore & { family?: FamilyStore; coordination?: CoordinationStore }) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "16kb" }));
@@ -56,6 +57,7 @@ export function createApp(store: ProfileStore & { family?: FamilyStore }) {
     }
     response.json({ data: await store.profile(token, userId, update.data) });
   });
+  if (store.coordination) app.use("/api/v1", coordinationRoutes(store.authenticate, store.coordination));
   if (store.family) app.use("/api/v1", familyRoutes(store.authenticate, store.family));
   app.use((_request, response) => response.status(404).json({ error: { code: "NOT_FOUND" } }));
   app.use(((error: unknown, _request, response, _next) => {

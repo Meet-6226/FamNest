@@ -64,6 +64,11 @@ Future<void> main() async {
     routes: [
       GoRoute(path: '/', builder: (_, _) => const AccountScreen()),
       GoRoute(path: '/families', builder: (_, _) => const FamilyScreen()),
+      GoRoute(
+        path: '/workspace',
+        builder: (_, state) =>
+            CoordinationScreen(family: state.uri.queryParameters['family']),
+      ),
     ],
   );
   runApp(
@@ -307,6 +312,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     onPressed: busy ? null : () => context.push('/families'),
                     child: const Text('Family workspaces'),
                   ),
+                  OutlinedButton(
+                    onPressed: busy ? null : () => context.push('/workspace'),
+                    child: const Text('Personal tasks and agenda'),
+                  ),
                   TextButton(
                     onPressed: busy
                         ? null
@@ -509,7 +518,16 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                     ? null
                     : () => run(() => select(family['id'] as String)),
               ),
-            if (selected != null) ...[
+            if (selected case final family?) ...[
+              OutlinedButton(
+                onPressed: () => context.push(
+                  Uri(
+                    path: '/workspace',
+                    queryParameters: {'family': family},
+                  ).toString(),
+                ),
+                child: const Text('Tasks, shopping, and agenda'),
+              ),
               const Text('Members'),
               for (final member in members)
                 ListTile(
@@ -549,6 +567,202 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                 child: const Text('Reload workspaces'),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class CoordinationScreen extends ConsumerStatefulWidget {
+  const CoordinationScreen({super.key, this.family});
+  final String? family;
+
+  @override
+  ConsumerState<CoordinationScreen> createState() => _CoordinationScreenState();
+}
+
+class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
+  final title = TextEditingController();
+  Map<String, dynamic>? overview;
+  String? message;
+  bool busy = false;
+
+  Map<String, String> get scope {
+    final family = widget.family;
+    return family == null ? {} : {'family': family};
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => perform());
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    super.dispose();
+  }
+
+  Future<void> perform({
+    String path = '/coordination',
+    String method = 'GET',
+    Map<String, dynamic> fields = const {},
+  }) async {
+    if (busy || !mounted) return;
+    final session = ref.read(authProvider).currentSession;
+    if (session == null) {
+      context.go('/');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    final dio = ref.read(dioProvider);
+    final headers = {'Authorization': 'Bearer ${session.accessToken}'};
+    try {
+      if (method != 'GET') {
+        await dio.request<void>(
+          '/api/v1$path',
+          data: {...scope, ...fields},
+          options: Options(method: method, headers: headers),
+        );
+        if (!mounted) return;
+        if (path == '/tasks') title.clear();
+      }
+      final response = await dio.get<Map<String, dynamic>>(
+        '/api/v1/coordination',
+        queryParameters: scope,
+        options: Options(headers: headers),
+      );
+      if (mounted) {
+        setState(
+          () => overview = response.data!['data'] as Map<String, dynamic>,
+        );
+      }
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        if (error.response?.statusCode == 404 ||
+            error.response?.statusCode == 401) {
+          overview = null;
+        }
+        message = 'Could not load or update this workspace. Check access and try again.';
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  List<Map<String, dynamic>> entries(dynamic value) =>
+      (value as List? ?? const []).cast<Map<String, dynamic>>();
+
+  String dateLabel(dynamic value) {
+    if (value is! String) return '';
+    final utc = DateTime.parse(value).toUtc().toIso8601String();
+    return '${utc.replaceFirst('T', ' ').substring(0, 16)} UTC';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final actor = ref.watch(authProvider).currentUser?.id;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.family == null ? 'Personal workspace' : 'Family workspace',
+        ),
+      ),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: perform,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(24),
+            children: [
+              if (busy) const LinearProgressIndicator(),
+              if (message case final text?) Text(text),
+              if (overview != null) ...[
+                Text('Tasks', style: Theme.of(context).textTheme.titleLarge),
+                TextField(
+                  controller: title,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'Task name'),
+                ),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          if (title.text.trim().isNotEmpty) {
+                            perform(
+                              path: '/tasks',
+                              method: 'POST',
+                              fields: {'title': title.text.trim()},
+                            );
+                          }
+                        },
+                  child: const Text('Add task'),
+                ),
+                for (final task in entries(overview!['tasks']))
+                  ListTile(
+                    title: Text(task['title'] as String),
+                    subtitle: Text(
+                      task['completed_at'] != null
+                          ? 'Completed'
+                          : dateLabel(task['due_at']),
+                    ),
+                    trailing:
+                        task['completed_at'] == null &&
+                            (task['owner_id'] == actor ||
+                                task['assigned_to'] == actor)
+                        ? TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => perform(
+                                    path: '/tasks/${task['id']}/complete',
+                                    method: 'POST',
+                                  ),
+                            child: const Text('Complete'),
+                          )
+                        : null,
+                  ),
+                if (widget.family != null) ...[
+                  Text(
+                    'Shopping',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  for (final list in entries(overview!['lists'])) ...[
+                    ListTile(title: Text(list['name'] as String)),
+                    for (final item in entries(list['items']))
+                      CheckboxListTile(
+                        title: Text(item['label'] as String),
+                        subtitle: item['quantity'] is String
+                            ? Text(item['quantity'] as String)
+                            : null,
+                        value: item['purchased_at'] != null,
+                        onChanged: busy
+                            ? null
+                            : (value) => perform(
+                                path:
+                                    '/shopping-lists/${list['id']}/items/${item['id']}',
+                                method: 'PATCH',
+                                fields: {'purchased': value == true},
+                              ),
+                      ),
+                  ],
+                ],
+                Text(
+                  'Calendar agenda',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                for (final event in entries(overview!['events']))
+                  ListTile(
+                    title: Text(event['title'] as String),
+                    subtitle: Text(dateLabel(event['starts_at'])),
+                  ),
+              ],
+            ],
+          ),
         ),
       ),
     );

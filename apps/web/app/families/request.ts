@@ -1,6 +1,6 @@
 import { authClient } from "../../lib/auth";
 
-export async function familyRequest(path: string, method = "GET", body?: Record<string, string>) {
+export async function familyRequest(path: string, method = "GET", body?: Record<string, unknown>) {
   const origin = process.env.API_URL;
   if (!origin) return null;
   const { data } = await (await authClient(method !== "GET")).auth.getSession();

@@ -34,7 +34,7 @@ export default async function Home({ searchParams }: {
     <h1>{title}</h1>
     {notice && Object.hasOwn(notices, notice) && <p role="status">{notices[notice]}</p>}
     {signedIn && !reset ? <>
-      <nav aria-label="Workspaces"><Link href="/families">Family workspaces</Link></nav>
+      <nav aria-label="Workspaces"><Link href="/workspace">Tasks and calendar</Link><Link href="/families">Family workspaces</Link></nav>
       {profile ? <form action={updateProfile}>
         <label>Display name<input name="displayName" defaultValue={profile.displayName} maxLength={80} required /></label>
         <label>Time zone<input name="timezone" defaultValue={profile.timezone} maxLength={64} required /></label>

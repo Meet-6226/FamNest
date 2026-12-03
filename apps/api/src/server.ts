@@ -22,6 +22,9 @@ createApp({
     if (error && ![400, 401, 403, 422].includes(error.status ?? 0)) throw error;
     return data.user?.id ?? null;
   },
+  async coordination(token, params) {
+    return supabase(token).rpc("coordination_command", params);
+  },
   async family(token, params) {
     return supabase(token).rpc("family_command", params);
   },
