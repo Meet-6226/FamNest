@@ -9,7 +9,7 @@ The foundation implements registration, email verification, sign-in, password re
 Use Node.js 22.15 or later, npm, the Supabase CLI, Flutter matching [the pinned Dart SDK range](apps/mobile/pubspec.yaml), and an Android emulator. Run the web app and Express API on your machine and connect both clients to a hosted Supabase Free development project.
 
 1. Run `npm ci`. In a dedicated development project, copy the Project URL and publishable key from the Supabase Connect panel.
-2. Apply the checked-in SQL migrations to the development project with `supabase login`, `supabase link` and `supabase db push --remote`. Check the selected project and pending migrations before confirming. [Supabase migration guide](https://supabase.com/docs/guides/deployment/database-migrations)
+2. Apply the checked-in SQL migrations to the development project with `supabase login`, `supabase link` and `supabase db push --linked` on CLI 2.x (or `supabase db push --remote` on newer CLIs). Check the selected project and pending migrations before confirming. [Supabase migration guide](https://supabase.com/docs/guides/deployment/database-migrations)
 3. In Supabase Auth URL Configuration, set the development Site URL to `http://127.0.0.1:3000` and allow these exact redirects:
    - `http://127.0.0.1:3000/auth/callback`
    - `http://127.0.0.1:3000/auth/callback?mode=reset`
