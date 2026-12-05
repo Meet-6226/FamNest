@@ -73,8 +73,8 @@ function AssetFields({ asset }: { asset?: Asset }) {
   </>;
 }
 
-function AssetView({ context, assets, selected, admin, storage }: {
-  context: Context; assets: Asset[]; selected?: string; admin: boolean; storage: boolean;
+function AssetView({ context, assets, selected, admin, storage, adding }: {
+  context: Context; assets: Asset[]; selected?: string; admin: boolean; storage: boolean; adding: boolean;
 }) {
   if (!context.family) return <section className="panel"><h2>Choose a family workspace</h2><p className="muted">Household assets are shared with family members.</p><Link href="/families">Manage families</Link></section>;
   const active = assets.find(item => item.id === selected);
@@ -87,16 +87,16 @@ function AssetView({ context, assets, selected, admin, storage }: {
     ["Upcoming maintenance", assets.filter(a => a.maintenance_on && a.maintenance_on >= today).length],
   ] as const;
   return <>
-    <div className="stats-grid">{totals.map(([label, value]) => <div className="metric" key={label}><span><span>{label}</span><strong>{value}</strong></span><span className="icon-tile"><Archive size={17} aria-hidden /></span></div>)}</div>
+    <div className="stats-grid">{totals.map(([label, value]) => <div className="metric" key={label}><span><span>{label}</span><strong>{value}</strong></span><span className="icon-tile blue"><Archive size={17} aria-hidden /></span></div>)}</div>
     <div className="split-view records-split">
       <section className="stack">
-        {admin && <details className="panel" id="add-record"><summary>Add asset</summary>
+        {admin && <details className="panel" id="add-record" open={adding || undefined}><summary>Add asset</summary>
           <RecordForm context={context} action="asset-create"><AssetFields /><button><Plus size={16} aria-hidden /> Save asset</button></RecordForm>
         </details>}
         {assets.length === 0 && <p className="panel muted">No household assets yet.</p>}
         <div className="records-grid">{assets.map(item => <Link className="surface record-card" key={item.id}
           aria-current={active?.id === item.id ? "page" : undefined} href={href + "&id=" + item.id}>
-          <span className="cluster"><span className="icon-tile"><Archive size={17} aria-hidden /></span><strong>{item.name}</strong></span>
+          <span className="cluster"><span className="icon-tile blue"><Archive size={17} aria-hidden /></span><strong>{item.name}</strong></span>
           {item.category && <span className="muted small">{item.category}</span>}
           {item.warranty_until && <span className={"pill" + (item.warranty_until < today ? " late" : "")}>{item.warranty_until < today ? "Expired" : "Warranty"} · {isoDay(item.warranty_until)}</span>}
         </Link>)}</div>
@@ -136,13 +136,21 @@ function VaultFields({ record, documents }: { record?: RecordItem; documents: bo
   </>;
 }
 
-function VaultView({ context, records, selected, members, query, storage }: {
-  context: Context; records: RecordItem[]; selected?: string; members: Member[]; query?: string; storage: boolean;
+function VaultView({ context, records, selected, members, query, storage, adding, audience, category }: {
+  context: Context; records: RecordItem[]; selected?: string; members: Member[]; query?: string; storage: boolean; adding: boolean; audience?: string; category?: string;
 }) {
   const active = records.find(item => item.id === selected);
   const documents = context.view === "documents";
   const href = recordsHref(context.view, context.family);
   const Icon = documents ? FileText : HeartPulse;
+  const categories = [...new Set(records.flatMap(item => item.category ? [item.category] : []))].sort();
+  const displayed = records.filter(item =>
+    (audience === "mine" ? item.owned : audience === "shared" ? !item.owned : true) &&
+    (!category || item.category === category));
+  const filterHref = (nextAudience?: string, nextCategory?: string) => href +
+    (query ? "&query=" + encodeURIComponent(query) : "") +
+    (nextAudience ? "&audience=" + nextAudience : "") +
+    (nextCategory ? "&category=" + encodeURIComponent(nextCategory) : "");
   return <div className="split-view records-split">
     <section className="stack">
       <form className="inline-form" action="/records" method="get">
@@ -150,13 +158,21 @@ function VaultView({ context, records, selected, members, query, storage }: {
         {context.family && <input type="hidden" name="family" value={context.family} />}
         <label>Find by title<input name="query" defaultValue={query} maxLength={120} /></label><button className="secondary">Search</button>
       </form>
-      <details className="panel" id="add-record"><summary>{documents ? "Add document" : "Add record or appointment"}</summary>
+      <details className="panel" id="add-record" open={adding || undefined}><summary>{documents ? "Add document" : "Add record or appointment"}</summary>
         <RecordForm context={context} action="vault-create"><VaultFields documents={documents} /><button>Save record</button></RecordForm>
       </details>
-      {records.length === 0 && <p className="panel muted">{query ? "No records match that title." : "No records yet."}</p>}
-      <div className="records-grid">{records.map(item => <Link className="surface record-card" key={item.id}
-        aria-current={active?.id === item.id ? "page" : undefined} href={href + "&id=" + item.id + (query ? "&query=" + encodeURIComponent(query) : "")}>
-        <span className="cluster"><span className="icon-tile"><Icon size={17} aria-hidden /></span><strong>{item.title}</strong></span>
+      <nav className="segmented-links" aria-label="Record ownership">
+        {[[undefined, "All records"], ["mine", "Mine"], ["shared", "Shared with me"]].map(([value, label]) =>
+          <Link key={label} href={filterHref(value, category)} aria-current={audience === value ? "page" : undefined}>{label}</Link>)}
+      </nav>
+      {categories.length > 0 && <nav className="cluster record-categories" aria-label="Record categories">
+        <Link className="pill" href={filterHref(audience)} aria-current={!category ? "page" : undefined}>All categories</Link>
+        {categories.map(value => <Link key={value} className="pill" href={filterHref(audience, value)} aria-current={category === value ? "page" : undefined}>{value}</Link>)}
+      </nav>}
+      {displayed.length === 0 && <p className="panel muted">{query || audience || category ? "No records match these filters." : "No records yet."}</p>}
+      <div className="records-grid">{displayed.map(item => <Link className="surface record-card" key={item.id}
+        aria-current={active?.id === item.id ? "page" : undefined} href={filterHref(audience, category) + "&id=" + item.id}>
+        <span className="cluster"><span className={"icon-tile " + (documents ? "violet" : "rose")}><Icon size={17} aria-hidden /></span><strong>{item.title}</strong></span>
         <span className="pill">{item.owned ? item.grants.length ? "Shared by you" : "Private" : "Shared with you"}</span>
         {(item.category || item.kind === "appointment") && <span className="muted small">{item.category || "Appointment"}</span>}
       </Link>)}</div>
@@ -191,7 +207,9 @@ function VaultView({ context, records, selected, members, query, storage }: {
   </div>;
 }
 
-function Reminders({ context, inbox, pushEnabled }: { context: Context; inbox: Notice[]; pushEnabled: boolean }) {
+function Reminders({ context, inbox, pushEnabled, unread }: { context: Context; inbox: Notice[]; pushEnabled: boolean; unread: boolean }) {
+  const href = recordsHref("reminders", context.family);
+  const displayed = unread ? inbox.filter(item => !item.read_at) : inbox;
   return <div className="split-view">
     <section className="panel"><h2>Preferences</h2><RecordForm context={context} action="preferences">
       <label className="cluster"><input name="enabled" type="checkbox" defaultChecked={pushEnabled} style={{ width: "auto", minHeight: 0 }} /> Mobile push notifications</label>
@@ -200,9 +218,13 @@ function Reminders({ context, inbox, pushEnabled }: { context: Context; inbox: N
     <section className="panel"><div className="page-heading"><h2>Inbox</h2>
       {inbox.some(item => !item.read_at) && <RecordForm context={context} action="read-all"><button className="secondary">Mark all as read</button></RecordForm>}
     </div>
-      {inbox.length === 0 && <p className="muted">No reminders yet.</p>}
-      {inbox.map(item => <div className="row" key={item.id}>
-        <div><strong>{item.title}</strong><p className="muted small">{sourceLabels[item.source_type] ?? "Reminder"} · {isoDay(item.due_on)}</p></div>
+      <nav className="segmented-links" aria-label="Reminder status">
+        <Link href={href} aria-current={!unread ? "page" : undefined}>All reminders</Link>
+        <Link href={href + "&unread=1"} aria-current={unread ? "page" : undefined}>Unread</Link>
+      </nav>
+      {displayed.length === 0 && <p className="muted">{unread ? "You’re all caught up." : "No reminders yet."}</p>}
+      {displayed.map(item => <div className="row" key={item.id}>
+        <div><strong>{item.title}</strong><p className="muted small"><span className="pill">{sourceLabels[item.source_type] ?? "Reminder"}</span> · {isoDay(item.due_on)}</p></div>
         {!item.read_at && <RecordForm context={context} action="read" id={item.id}><button className="secondary">Mark as read</button></RecordForm>}
       </div>)}
     </section>
@@ -210,7 +232,7 @@ function Reminders({ context, inbox, pushEnabled }: { context: Context; inbox: N
 }
 
 export default async function RecordsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; family?: string; id?: string; query?: string; notice?: string }>;
+  searchParams: Promise<{ view?: string; family?: string; id?: string; query?: string; notice?: string; add?: string; audience?: string; category?: string; unread?: string }>;
 }) {
   const params = await searchParams;
   const view = params.view && Object.hasOwn(descriptions, params.view) ? params.view as RecordsView : "documents";
@@ -237,7 +259,11 @@ export default async function RecordsPage({ searchParams }: {
   const account = view === "documents" || view === "health" ? await familyRequest("/profile") : null;
   const user = account?.ok ? (await account.json()).data.id : null;
 
-  return <Shell active={view} family={scope} families={families}>
+  const action = view === "assets" && manager ? "Add asset" : view === "documents" ? "Add document" : view === "health" ? "Add record" : null;
+  const adding = params.add === "1";
+  const audience = params.audience === "mine" || params.audience === "shared" ? params.audience : undefined;
+  return <Shell active={view} family={scope} families={families} action={action &&
+    <Link className="button" href={recordsHref(view, scope?.id) + "&add=1#add-record"}><Plus size={16} aria-hidden />{action}</Link>}>
     <div className="page-heading"><div><h1>{descriptions[view][0]}</h1><p className="muted">{descriptions[view][1]}</p></div>
       {(view === "documents" || view === "health") && <span className="pill cluster"><ShieldCheck size={15} aria-hidden /> Private by default</span>}
       {view === "reminders" && <span className="icon-tile"><Bell size={17} aria-hidden /></span>}
@@ -245,10 +271,10 @@ export default async function RecordsPage({ searchParams }: {
     </div>
     {notices && <p role="alert" className="notice error">{notices}</p>}
     {!data && !(view === "assets" && !scope) ? <p role="status" className="notice">Could not load this section. <Link href={recordsHref(view, scope?.id)}>Try again</Link>.</p> : <>
-      {view === "assets" && <AssetView context={context} assets={data ?? []} selected={params.id} admin={manager} storage={storage} />}
-      {view === "reminders" && <Reminders context={context} inbox={data.inbox} pushEnabled={data.pushEnabled} />}
+      {view === "assets" && <AssetView context={context} assets={data ?? []} selected={params.id} admin={manager} storage={storage} adding={adding} />}
+      {view === "reminders" && <Reminders context={context} inbox={data.inbox} pushEnabled={data.pushEnabled} unread={params.unread === "1"} />}
       {(view === "documents" || view === "health") && <VaultView context={context} records={[...data, ...extra]} selected={params.id}
-        members={members.filter(member => member.id !== user)} query={search} storage={storage} />}
+        members={members.filter(member => member.id !== user)} query={search} storage={storage} adding={adding} audience={audience} category={params.category} />}
     </>}
   </Shell>;
 }

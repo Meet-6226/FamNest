@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Circle, ClipboardList, Plus, ShoppingCart, UsersRound } from "lucide-react";
 import { familyRequest } from "../families/request";
 import { authClient } from "../../lib/auth";
-import { Shell, workspaceHref, type Family, type WorkspaceView } from "../ui/shell";
+import { Shell, recordsHref, workspaceHref, type Family, type WorkspaceView } from "../ui/shell";
 import { updateWorkspace } from "./actions";
 import { RefreshWorkspace } from "./refresh";
 
@@ -40,16 +40,24 @@ const sourceName = { task: "Task deadline", event: "Event", renewal: "Document r
 const eventTime = (event: Event) => event.source === "task" || event.source === "event" ? time(event.starts_at) : "All day";
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
-function TaskBoard({ tasks, members, family, actor, manager }: {
-  tasks: Task[]; members: Member[]; family?: string; actor?: string; manager: boolean;
+function TaskBoard({ tasks, members, family, actor, manager, filter }: {
+  tasks: Task[]; members: Member[]; family?: string; actor?: string; manager: boolean; filter?: string;
 }) {
   const now = Date.now();
+  const taskHref = workspaceHref("tasks", family);
+  const visible = tasks.filter(task => filter === "mine"
+    ? task.assigned_to === actor || (!task.assigned_to && task.owner_id === actor)
+    : filter === "recurring" ? !!task.cadence : filter === "completed" ? !!task.completed_at : true);
   const columns = [
-    { title: "To do", tasks: tasks.filter(task => !task.completed_at && (!task.due_at || Date.parse(task.due_at) >= now)) },
-    { title: "Overdue", tasks: tasks.filter(task => !task.completed_at && task.due_at && Date.parse(task.due_at) < now) },
-    { title: "Completed", tasks: tasks.filter(task => task.completed_at) },
+    { title: "To do", tasks: visible.filter(task => !task.completed_at && (!task.due_at || Date.parse(task.due_at) >= now)) },
+    { title: "Overdue", tasks: visible.filter(task => !task.completed_at && task.due_at && Date.parse(task.due_at) < now) },
+    { title: "Completed", tasks: visible.filter(task => task.completed_at) },
   ];
   return <>
+    <nav className="segmented-links" aria-label="Task filters">
+      {[[undefined, "All tasks"], ["mine", "My tasks"], ["recurring", "Recurring"], ["completed", "Completed"]].map(([value, label]) =>
+        <Link key={label} href={taskHref + (value ? "&filter=" + value : "")} aria-current={filter === value ? "page" : undefined}>{label}</Link>)}
+    </nav>
     <section className="panel" id="new-task">
       <h2>Add task</h2>
       <WorkspaceForm action="task" view="tasks" family={family} className="inline-form">
@@ -196,29 +204,40 @@ function Calendar({ events, family, actor, manager, month }: {
 
 function Summary({ overview, scope, members }: { overview: Overview; scope?: Family; members: Member[] }) {
   const open = overview.tasks.filter(task => !task.completed_at);
+  const upcoming = overview.events.filter(event => Date.parse(event.starts_at) >= Date.now() ||
+    event.starts_at.slice(0, 10) === new Date().toISOString().slice(0, 10));
+  const renewals = upcoming.filter(event => ["renewal", "warranty", "maintenance"].includes(event.source));
   const pending = overview.lists.reduce((total, list) => total + list.items.filter(item => !item.purchased_at).length, 0);
   const stats = [
     { label: "Open tasks", count: open.length, icon: ClipboardList, view: "tasks" },
     { label: "Overdue tasks", count: open.filter(task => task.due_at && Date.parse(task.due_at) < Date.now()).length, icon: Circle, view: "tasks" },
-    { label: "Upcoming entries", count: overview.events.filter(event => Date.parse(event.starts_at) >= Date.now()).length, icon: CalendarDays, view: "calendar" },
+    { label: "Upcoming entries", count: upcoming.length, icon: CalendarDays, view: "calendar" },
     ...(scope ? [{ label: "Shopping items left", count: pending, icon: ShoppingCart, view: "shopping" as const }] : []),
   ] as const;
   return <>
     <div className="stats-grid">{stats.map(({ label, count, icon: Icon, view }) => <Link className="metric" key={label} href={workspaceHref(view, scope?.id)}>
       <span><span>{label}</span><strong>{count}</strong></span><span className="icon-tile"><Icon size={17} aria-hidden /></span>
     </Link>)}</div>
-    <div className="overview-grid">
+    <div className="dashboard-panels">
       <section className="panel">
-        <h2>Open tasks</h2>
+        <div className="panel-heading"><span className="icon-tile green"><ClipboardList size={17} aria-hidden /></span><h2>Open tasks</h2></div>
         {open.length === 0 && <p className="muted">No open tasks.</p>}
         {open.slice(0, 5).map(task => <div className="row" key={task.id}><span>{task.title}</span>{task.due_at && <small className="muted">{time(task.due_at)}</small>}</div>)}
         <Link href={workspaceHref("tasks", scope?.id)}>View tasks</Link>
       </section>
       <section className="panel">
-        <h2>Coming up</h2>
-        {overview.events.length === 0 && <p className="muted">Nothing on the agenda yet.</p>}
-        {overview.events.slice(0, 5).map(event => <div className="row" key={event.source + event.id}><span>{event.title}</span><small className="muted">{event.source === "task" || event.source === "event" ? eventTime(event) : event.starts_at.slice(0, 10) + " · " + sourceName[event.source]}</small></div>)}
+        <div className="panel-heading"><span className="icon-tile teal"><CalendarDays size={17} aria-hidden /></span><h2>Upcoming events</h2></div>
+        {upcoming.length === 0 && <p className="muted">Nothing on the agenda yet.</p>}
+        {upcoming.slice(0, 5).map(event => <div className="row" key={event.source + event.id}><span>{event.title}</span><small className="muted">{event.source === "task" || event.source === "event" ? eventTime(event) : event.starts_at.slice(0, 10) + " · " + sourceName[event.source]}</small></div>)}
         <Link href={workspaceHref("calendar", scope?.id)}>Open calendar</Link>
+      </section>
+      {scope && <section className="panel"><div className="panel-heading"><span className="icon-tile amber"><ShoppingCart size={17} aria-hidden /></span><h2>Shopping lists</h2></div>
+        {overview.lists.length ? overview.lists.slice(0, 3).map(list => <div className="row" key={list.id}><span>{list.name}</span><small className="muted">{list.items.filter(item => !item.purchased_at).length} left</small></div>) : <p className="muted">No shopping lists yet.</p>}
+        <Link href={workspaceHref("shopping", scope.id)}>Open shopping</Link>
+      </section>}
+      <section className="panel"><div className="panel-heading"><span className="icon-tile violet"><CalendarDays size={17} aria-hidden /></span><h2>Upcoming renewals</h2></div>
+        {renewals.length ? renewals.slice(0, 4).map(item => <div className="row" key={item.source + item.id}><span>{item.title}</span><small className="muted">{item.starts_at.slice(0, 10)}</small></div>) : <p className="muted">No renewals on the agenda.</p>}
+        <Link href={recordsHref("reminders", scope?.id)}>Open reminders</Link>
       </section>
       {scope && <section className="panel"><div className="cluster"><UsersRound size={17} aria-hidden /><h2>Family members</h2></div>
         {members.length ? members.slice(0, 5).map(member => <p key={member.id}>{member.name}</p>) : <p className="muted">Member list unavailable.</p>}
@@ -236,7 +255,7 @@ const headings = {
 } as const;
 
 export default async function Workspace({ searchParams }: {
-  searchParams: Promise<{ family?: string; failed?: string; view?: string; list?: string; month?: string }>;
+  searchParams: Promise<{ family?: string; failed?: string; view?: string; list?: string; month?: string; filter?: string }>;
 }) {
   const query = await searchParams;
   const view = query.view && Object.hasOwn(headings, query.view) ? query.view as WorkspaceView : "overview";
@@ -245,11 +264,12 @@ export default async function Workspace({ searchParams }: {
   const { data: families } = await familiesResponse.json() as { data: Family[] };
   const scope = families.find(item => item.id === query.family);
   const family = scope?.id;
-  const [response, membersResponse, session, recordsResponse] = await Promise.all([
+  const [response, membersResponse, session, recordsResponse, profileResponse] = await Promise.all([
     familyRequest("/coordination" + (family ? "?family=" + family : "")),
     family ? familyRequest("/families/" + family + "/members") : null,
     (await authClient(false)).auth.getSession(),
     familyRequest("/reminders/agenda" + (family ? "?target=" + family : "")),
+    view === "overview" ? familyRequest("/profile") : null,
   ]);
   const overview = response?.ok ? (await response.json() as { data: Overview }).data : null;
   if (overview && recordsResponse?.ok) {
@@ -263,18 +283,23 @@ export default async function Workspace({ searchParams }: {
   }
   const members: Member[] = membersResponse?.ok ? (await membersResponse.json()).data : [];
   const actor = session.data.session?.user.id;
+  const profileName = profileResponse?.ok ? (await profileResponse.json()).data.displayName as string : "";
   const manager = scope?.role === "owner" || scope?.role === "admin";
   const month = query.month === "1" ? 1 : query.month === "2" ? 2 : 0;
   const topAction = view === "calendar" ? ["Add event", "#new-event"] : view === "tasks" ? ["Add task", "#new-task"] : null;
 
   return <Shell active={view} family={scope} families={families} action={overview && topAction && <a className="button" href={topAction[1]}><Plus size={16} aria-hidden />{topAction[0]}</a>}>
     {family && <RefreshWorkspace family={family} />}
-    <div className="page-heading"><div><h1>{view === "overview" && scope ? scope.name : headings[view][0]}</h1><p className="muted">{headings[view][1]}</p></div></div>
+    <div className={"page-heading" + (view === "overview" ? " dashboard-greeting" : "")}>
+      <div><h1>{view === "overview" && profileName ? "Hello, " + profileName : headings[view][0]}</h1>
+      <p className="muted">{view === "overview" ? scope?.name ?? "Personal workspace" : headings[view][1]}</p></div>
+      {view === "overview" && <Link href={workspaceHref("tasks", family) + "#new-task"} className="button"><Plus size={16} aria-hidden />Add task</Link>}
+    </div>
     {query.family && !family && <p role="status" className="notice">That family workspace is unavailable.</p>}
     {query.failed && <p role="alert" className="notice error">Could not save the change. Check access and the entered values.</p>}
     {!overview ? <section className="panel"><p role="status">Workspace data is temporarily unavailable.</p><Link href={workspaceHref(view, family)}>Reload workspace</Link></section> : <>
       {view === "overview" && <Summary overview={overview} scope={scope} members={members} />}
-      {view === "tasks" && <TaskBoard tasks={overview.tasks} members={members} family={family} actor={actor} manager={manager} />}
+      {view === "tasks" && <TaskBoard tasks={overview.tasks} members={members} family={family} actor={actor} manager={manager} filter={query.filter} />}
       {view === "shopping" && <Shopping lists={overview.lists} family={family} requested={query.list} />}
       {view === "calendar" && <Calendar events={overview.events} family={family} actor={actor} manager={manager} month={month} />}
     </>}

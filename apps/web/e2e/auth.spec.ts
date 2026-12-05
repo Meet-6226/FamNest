@@ -26,3 +26,12 @@ test("a signed-out browser cannot subscribe to a workspace", async ({ request })
   const response = await request.get("/workspace/updates?family=8d193a33-432f-4611-bc4d-ce4777f064f8");
   expect(response.status()).toBe(401);
 });
+
+test("the Stitch-inspired landing links to the existing registration flow on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/welcome");
+  await expect(page.getByRole("heading", { name: "Everything your family needs, in one place." })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("link", { name: "Get started", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+});

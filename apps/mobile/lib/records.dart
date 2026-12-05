@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'design.dart';
 
 enum RecordKind {
   document('Documents'),
@@ -30,6 +31,8 @@ class RecordsScreen extends ConsumerStatefulWidget {
 
 class _RecordsScreenState extends ConsumerState<RecordsScreen> {
   RecordKind kind = RecordKind.document;
+  String recordFilter = 'All';
+  String query = '';
   List<Map<String, dynamic>> items = [];
   List<Map<String, dynamic>> members = [];
   bool manageAssets = false;
@@ -277,8 +280,20 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
   @override
   Widget build(BuildContext context) {
     final canCreate = kind != RecordKind.asset || manageAssets;
+    final displayed = items.where((item) {
+      final name = (item['title'] ?? item['name']) as String;
+      if (!name.toLowerCase().contains(query.trim().toLowerCase())) {
+        return false;
+      }
+      return switch (recordFilter) {
+        'Mine' => item['owned'] == true,
+        'Shared with me' => item['owned'] == false,
+        _ => true,
+      };
+    });
     return Scaffold(
-      appBar: AppBar(title: const Text('Assets and records')),
+      appBar: AppBar(title: const Text('FamNest')),
+      bottomNavigationBar: NestNavigation(index: 4, family: widget.family),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => perform(load),
@@ -286,32 +301,59 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
             padding: const EdgeInsets.all(16),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              DropdownButtonFormField<RecordKind>(
-                initialValue: kind,
-                decoration: const InputDecoration(labelText: 'Section'),
-                items: RecordKind.values
-                    .where(
-                      (type) =>
-                          type != RecordKind.asset || widget.family != null,
-                    )
-                    .map(
-                      (type) => DropdownMenuItem(
-                        value: type,
-                        child: Text(type.label),
-                      ),
-                    )
-                    .toList(),
-                onChanged: busy
-                    ? null
-                    : (value) {
-                        if (value == null || value == kind) return;
-                        setState(() {
-                          kind = value;
-                          items = [];
-                        });
-                        perform(load);
-                      },
+              NestHeader(
+                title: kind.label,
+                icon: sectionIcon,
+                detail: kind == RecordKind.asset
+                    ? 'Warranties, invoices, and maintenance'
+                    : 'Private by default',
               ),
+              Wrap(
+                spacing: 7,
+                runSpacing: 5,
+                children: [
+                  for (final section in RecordKind.values)
+                    if (section != RecordKind.asset || widget.family != null)
+                      ChoiceChip(
+                        label: Text(section.label),
+                        selected: kind == section,
+                        onSelected: busy
+                            ? null
+                            : (_) {
+                                if (section == kind) return;
+                                setState(() {
+                                  kind = section;
+                                  items = [];
+                                  recordFilter = 'All';
+                                  query = '';
+                                });
+                                perform(load);
+                              },
+                      ),
+                ],
+              ),
+              if (kind == RecordKind.document || kind == RecordKind.health)
+                Wrap(
+                  spacing: 7,
+                  children: [
+                    for (final filter in ['All', 'Mine', 'Shared with me'])
+                      FilterChip(
+                        label: Text(filter),
+                        selected: recordFilter == filter,
+                        onSelected: (_) =>
+                            setState(() => recordFilter = filter),
+                      ),
+                  ],
+                ),
+              TextField(
+                key: ValueKey(kind),
+                decoration: const InputDecoration(
+                  labelText: 'Find by name',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (text) => setState(() => query = text),
+              ),
+              const SizedBox(height: 8),
               if (busy) const LinearProgressIndicator(),
               if (error case final message?) ...[
                 Semantics(liveRegion: true, child: Text(message)),
@@ -320,14 +362,23 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
                   child: const Text('Retry'),
                 ),
               ],
-              if (!busy && error == null && items.isEmpty)
-                const ListTile(title: Text('Nothing here yet.')),
-              for (final item in items) buildRecord(item),
+              if (!busy && error == null && displayed.isEmpty)
+                ListTile(
+                  title: Text(
+                    items.isEmpty ? 'Nothing here yet.' : 'No records match.',
+                  ),
+                ),
+              for (final item in displayed) buildRecord(item),
               if (canCreate)
                 FilledButton.icon(
                   onPressed: busy ? null : () => save(null),
                   icon: const Icon(Icons.add),
-                  label: const Text('Add record'),
+                  label: Text(switch (kind) {
+                    RecordKind.asset => 'Add asset',
+                    RecordKind.document => 'Add document',
+                    RecordKind.appointment => 'New appointment',
+                    RecordKind.health => 'Add health record',
+                  }),
                 ),
             ],
           ),
@@ -335,6 +386,13 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
       ),
     );
   }
+
+  IconData get sectionIcon => switch (kind) {
+    RecordKind.asset => Icons.inventory_2_outlined,
+    RecordKind.document => Icons.folder_outlined,
+    RecordKind.health => Icons.medical_services_outlined,
+    RecordKind.appointment => Icons.event_outlined,
+  };
 
   Widget buildRecord(Map<String, dynamic> item) {
     final id = item['id'] as String;
@@ -345,8 +403,21 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
     final description = item['category'] as String?;
     return Card(
       child: ExpansionTile(
+        leading: NestMark(icon: sectionIcon),
         title: Text((asset ? item['name'] : item['title']) as String),
-        subtitle: description == null ? null : Text(description),
+        subtitle: Text(
+          [
+            if (description != null && description.isNotEmpty) description,
+            if (shareable)
+              (owned
+                  ? (maps(item['grants'] as List? ?? []).isEmpty
+                        ? 'Private'
+                        : 'Shared')
+                  : 'Shared with you'),
+            if (asset && item['warranty_until'] != null)
+              "Warranty · ${item['warranty_until']}",
+          ].join(' · '),
+        ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         children: [
           for (final entry in {

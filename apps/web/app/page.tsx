@@ -74,7 +74,7 @@ export default async function Home({ searchParams }: {
   }
 
   return <main className="auth-screen">
-    <section className="auth-side"><Brand /><div>
+    <section className="auth-side"><Link href="/welcome" aria-label="About FamNest"><Brand /></Link><div>
       <h2>Make room for family life.</h2>
       <p>Keep household tasks, shared shopping lists, and family plans in one workspace.</p>
     </div></section>

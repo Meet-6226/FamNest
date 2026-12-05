@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'api.dart';
+import 'dashboard.dart';
+import 'design.dart';
 import 'entry_dialog.dart';
 import 'push.dart';
 import 'records.dart';
@@ -73,8 +75,16 @@ Future<void> main() async {
     // An unconfigured messaging integration must not block account access.
   }
   final router = GoRouter(
+    initialLocation: Supabase.instance.client.auth.currentSession == null
+        ? '/'
+        : '/home',
     routes: [
       GoRoute(path: '/', builder: (_, _) => const AccountScreen()),
+      GoRoute(
+        path: '/home',
+        builder: (_, state) =>
+            DashboardScreen(family: state.uri.queryParameters['family']),
+      ),
       GoRoute(path: '/families', builder: (_, _) => const FamilyScreen()),
       GoRoute(path: '/reminders', builder: (_, _) => const ReminderScreen()),
       GoRoute(
@@ -84,19 +94,26 @@ Future<void> main() async {
       ),
       GoRoute(
         path: '/workspace',
-        builder: (_, state) =>
-            CoordinationScreen(family: state.uri.queryParameters['family']),
+        builder: (_, state) => CoordinationScreen(
+          family: state.uri.queryParameters['family'],
+          view: state.uri.queryParameters['view'],
+        ),
       ),
     ],
   );
   runApp(
     ProviderScope(
       overrides: [messagingProvider.overrideWithValue(messaging)],
-      child: MaterialApp.router(
-        title: 'FamNest',
-        routerConfig: router,
-        theme: ThemeData(colorSchemeSeed: const Color(0xff17675e)),
-        darkTheme: ThemeData.dark(),
+      child: Consumer(
+        builder: (_, ref, _) {
+          ref.watch(pushStartupProvider);
+          return MaterialApp.router(
+            title: 'FamNest',
+            routerConfig: router,
+            theme: famNestTheme(Brightness.light),
+            darkTheme: famNestTheme(Brightness.dark),
+          );
+        },
       ),
     ),
   );
@@ -128,6 +145,14 @@ final pushProvider = Provider<AndroidPush?>((ref) {
   );
 });
 
+final pushStartupProvider = FutureProvider<void>((ref) async {
+  try {
+    await ref.watch(pushProvider)?.resume();
+  } on Exception {
+    // Push registration can be retried without interrupting sign-in.
+  }
+});
+
 enum AuthForm { login, register, forgot, reset }
 
 class AccountScreen extends ConsumerStatefulWidget {
@@ -154,7 +179,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     super.initState();
     final auth = ref.read(authProvider);
     session = auth.currentSession;
-    unawaited(restorePush());
     subscription = auth.onAuthStateChange.listen(
       (state) {
         final changedUser = state.session?.user.id != session?.user.id;
@@ -183,14 +207,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
     if (session != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => loadProfile());
-    }
-  }
-
-  Future<void> restorePush() async {
-    try {
-      await ref.read(pushProvider)?.resume();
-    } on Exception {
-      // Push registration can be retried without interrupting sign-in.
     }
   }
 
@@ -260,7 +276,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             email: email.text.trim(),
             password: password.text,
           );
-          await requestProfile();
+          if (mounted) context.go('/home');
         case AuthForm.register:
           await auth.signUp(
             email: email.text.trim(),
@@ -308,7 +324,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             AuthForm.reset => 'Update password',
           };
     return Scaffold(
-      appBar: AppBar(title: const Text('FamNest')),
+      appBar: AppBar(
+        leading: const Padding(padding: EdgeInsets.all(9), child: NestMark()),
+        title: const Text('FamNest'),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -316,7 +335,21 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             child: ListView(
               padding: const EdgeInsets.all(24),
               children: [
-                Text(title, style: Theme.of(context).textTheme.headlineMedium),
+                NestHeader(
+                  title: title,
+                  icon: signedIn
+                      ? Icons.manage_accounts_outlined
+                      : Icons.home_outlined,
+                  detail: signedIn
+                      ? 'Profile and account access'
+                      : 'Coordinate your household in one place.',
+                ),
+                if (signedIn)
+                  FilledButton.icon(
+                    onPressed: () => context.go('/home'),
+                    icon: const Icon(Icons.dashboard_outlined),
+                    label: const Text('Open overview'),
+                  ),
                 const SizedBox(height: 20),
                 if (busy) const LinearProgressIndicator(),
                 if (message case final text?)
@@ -694,6 +727,11 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
+            const NestHeader(
+              title: 'My Family',
+              icon: Icons.groups_outlined,
+              detail: 'Manage members and invitations.',
+            ),
             if (busy) const LinearProgressIndicator(),
             if (message case final text?)
               Semantics(liveRegion: true, child: Text(text)),
@@ -708,13 +746,9 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
               ),
             if (selected case final family?) ...[
               OutlinedButton(
-                onPressed: () => context.push(
-                  Uri(
-                    path: '/workspace',
-                    queryParameters: {'family': family},
-                  ).toString(),
-                ),
-                child: const Text('Tasks, shopping, and agenda'),
+                onPressed: () =>
+                    context.push(scopedRoute('/home', family: family)),
+                child: const Text('Open family workspace'),
               ),
               OutlinedButton(
                 onPressed: () => context.push(
@@ -803,8 +837,9 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
 }
 
 class CoordinationScreen extends ConsumerStatefulWidget {
-  const CoordinationScreen({super.key, this.family});
+  const CoordinationScreen({super.key, this.family, this.view});
   final String? family;
+  final String? view;
 
   @override
   ConsumerState<CoordinationScreen> createState() => _CoordinationScreenState();
@@ -964,107 +999,251 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
     }
   }
 
+  String taskFilter = 'Open';
+  String? shoppingList;
+
   @override
   Widget build(BuildContext context) {
     final actor = ref.watch(authProvider).currentUser?.id;
+    final family = widget.family;
+    final view = switch (widget.view) {
+      'shopping' => 'shopping',
+      'calendar' => 'calendar',
+      _ => 'tasks',
+    };
+    final (title, icon, index) = switch (view) {
+      'shopping' => ('Shopping Lists', Icons.shopping_cart_outlined, 2),
+      'calendar' => ('Family Calendar', Icons.calendar_month_outlined, 3),
+      _ => ('Tasks & Chores', Icons.task_alt, 1),
+    };
+    final tasks = entries(overview?['tasks']).where(
+      (task) => switch (taskFilter) {
+        'Mine' =>
+          task['completed_at'] == null &&
+              (task['assigned_to'] == actor ||
+                  (task['assigned_to'] == null && task['owner_id'] == actor)),
+        'Recurring' => task['completed_at'] == null && task['cadence'] != null,
+        'Completed' => task['completed_at'] != null,
+        _ => task['completed_at'] == null,
+      },
+    );
+    final lists = entries(overview?['lists']);
+    final selected =
+        lists.where((list) => list['id'] == shoppingList).firstOrNull ??
+        lists.firstOrNull;
+    final agenda = [
+      for (final event in entries(overview?['events']))
+        (
+          title: event['title'] as String,
+          date: event['starts_at'] as String,
+          allDay: false,
+        ),
+      for (final event in extraAgenda)
+        (
+          title: event['title'] as String,
+          date: event['due_on'] as String,
+          allDay: true,
+        ),
+    ]..sort((a, b) => a.date.compareTo(b.date));
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.family == null ? 'Personal workspace' : 'Family workspace',
-        ),
+        title: const Text('FamNest'),
+        actions: [
+          IconButton(
+            onPressed: () => context.push('/reminders'),
+            icon: const Icon(Icons.notifications_outlined),
+            tooltip: 'Reminders',
+          ),
+        ],
       ),
+      bottomNavigationBar: NestNavigation(index: index, family: family),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: perform,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
+              NestHeader(
+                title: title,
+                icon: icon,
+                detail: family == null
+                    ? 'Personal workspace'
+                    : 'Family workspace',
+              ),
               if (busy) const LinearProgressIndicator(),
-              if (message case final text?) Text(text),
-              if (overview != null) ...[
-                Text('Tasks', style: Theme.of(context).textTheme.titleLarge),
-                FilledButton(
+              if (message case final text?) ...[
+                Semantics(liveRegion: true, child: Text(text)),
+                TextButton(
+                  onPressed: busy ? null : perform,
+                  child: const Text('Retry'),
+                ),
+              ],
+              if (overview != null && view == 'tasks') ...[
+                Wrap(
+                  spacing: 7,
+                  children: [
+                    for (final filter in [
+                      'Open',
+                      'Mine',
+                      'Recurring',
+                      'Completed',
+                    ])
+                      ChoiceChip(
+                        label: Text(filter),
+                        selected: taskFilter == filter,
+                        onSelected: (_) => setState(() => taskFilter = filter),
+                      ),
+                  ],
+                ),
+                FilledButton.icon(
                   onPressed: busy
                       ? null
                       : () =>
                             add('/tasks', 'Add task', 'Task name', task: true),
-                  child: const Text('Add task'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add task'),
                 ),
-                for (final task in entries(overview!['tasks']))
-                  ListTile(
-                    title: Text(task['title'] as String),
-                    subtitle: Text(
-                      task['completed_at'] != null
-                          ? 'Completed'
-                          : dateLabel(task['due_at']),
-                    ),
-                    trailing:
-                        task['completed_at'] == null &&
-                            (manager ||
-                                task['owner_id'] == actor ||
-                                task['assigned_to'] == actor)
-                        ? TextButton(
-                            onPressed: busy
-                                ? null
-                                : () => perform(
-                                    path: '/tasks/${task['id']}/complete',
-                                    method: 'POST',
-                                  ),
-                            child: const Text('Complete'),
-                          )
-                        : null,
+                if (tasks.isEmpty)
+                  const Card(
+                    child: ListTile(title: Text('No tasks in this view.')),
                   ),
-                if (widget.family != null) ...[
-                  Text(
-                    'Shopping',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => add('/shopping-lists', 'New list', 'List name'),
-                    child: const Text('Create shopping list'),
-                  ),
-                  for (final list in entries(overview!['lists'])) ...[
-                    ListTile(
-                      title: Text(list['name'] as String),
-                      trailing: IconButton(
-                        tooltip: 'Add shopping item',
-                        onPressed: busy
-                            ? null
-                            : () => add(
-                                '/shopping-lists/${list['id']}/items',
-                                'Add item',
-                                'Item name',
-                                quantity: true,
-                              ),
-                        icon: const Icon(Icons.add),
+                for (final task in tasks)
+                  Card(
+                    child: ListTile(
+                      leading: NestMark(
+                        icon: task['completed_at'] != null
+                            ? Icons.check
+                            : Icons.task_outlined,
                       ),
+                      title: Text(task['title'] as String),
+                      subtitle: Text(
+                        task['completed_at'] != null
+                            ? 'Completed'
+                            : [
+                                if (task['due_at'] != null)
+                                  dateLabel(task['due_at']),
+                                if (task['cadence'] != null)
+                                  'Repeats ${task['cadence']}',
+                                if (task['assigned_to'] != null)
+                                  members
+                                          .where(
+                                            (member) =>
+                                                member['id'] ==
+                                                task['assigned_to'],
+                                          )
+                                          .map(
+                                            (member) =>
+                                                member['name'] as String,
+                                          )
+                                          .firstOrNull ??
+                                      'Assigned',
+                              ].join(' · '),
+                      ),
+                      trailing:
+                          task['completed_at'] == null &&
+                              (manager ||
+                                  task['owner_id'] == actor ||
+                                  task['assigned_to'] == actor)
+                          ? IconButton(
+                              tooltip: 'Complete ${task['title']}',
+                              icon: const Icon(Icons.check_circle_outline),
+                              onPressed: busy
+                                  ? null
+                                  : () => perform(
+                                      path: '/tasks/${task['id']}/complete',
+                                      method: 'POST',
+                                    ),
+                            )
+                          : null,
                     ),
-                    for (final item in entries(list['items']))
-                      CheckboxListTile(
-                        title: Text(item['label'] as String),
-                        subtitle: item['quantity'] is String
-                            ? Text(item['quantity'] as String)
-                            : null,
-                        value: item['purchased_at'] != null,
-                        onChanged: busy
-                            ? null
-                            : (value) => perform(
-                                path:
-                                    '/shopping-lists/${list['id']}/items/${item['id']}',
-                                method: 'PATCH',
-                                fields: {'purchased': value == true},
-                              ),
+                  ),
+              ],
+              if (overview != null && view == 'shopping' && family == null)
+                Card(
+                  child: ListTile(
+                    title: const Text('Choose a family to shop together'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go('/home'),
+                  ),
+                ),
+              if (overview != null && view == 'shopping' && family != null) ...[
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final list in lists)
+                      ChoiceChip(
+                        label: Text(list['name'] as String),
+                        selected: selected?['id'] == list['id'],
+                        onSelected: (_) =>
+                            setState(() => shoppingList = list['id'] as String),
                       ),
                   ],
-                ],
-                Text(
-                  'Calendar agenda',
-                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => add('/shopping-lists', 'New list', 'List name'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create shopping list'),
+                ),
+                if (selected != null)
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          title: Text(selected['name'] as String),
+                          leading: const NestMark(
+                            icon: Icons.shopping_bag_outlined,
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Add shopping item',
+                            icon: const Icon(Icons.add),
+                            onPressed: busy
+                                ? null
+                                : () => add(
+                                    '/shopping-lists/${selected['id']}/items',
+                                    'Add item',
+                                    'Item name',
+                                    quantity: true,
+                                  ),
+                          ),
+                        ),
+                        for (final purchased in [false, true])
+                          for (final item in entries(selected['items']).where(
+                            (item) =>
+                                (item['purchased_at'] != null) == purchased,
+                          ))
+                            CheckboxListTile(
+                              title: Text(
+                                item['label'] as String,
+                                style: TextStyle(
+                                  decoration: purchased
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                              subtitle: item['quantity'] is String
+                                  ? Text(item['quantity'] as String)
+                                  : null,
+                              value: purchased,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              onChanged: busy
+                                  ? null
+                                  : (value) => perform(
+                                      path:
+                                          '/shopping-lists/${selected['id']}/items/${item['id']}',
+                                      method: 'PATCH',
+                                      fields: {'purchased': value == true},
+                                    ),
+                            ),
+                      ],
+                    ),
+                  ),
+              ],
+              if (overview != null && view == 'calendar') ...[
+                FilledButton.icon(
                   onPressed: busy
                       ? null
                       : () => add(
@@ -1073,17 +1252,26 @@ class _CoordinationScreenState extends ConsumerState<CoordinationScreen> {
                           'Event name',
                           event: true,
                         ),
-                  child: const Text('Add calendar event'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add calendar event'),
                 ),
-                for (final event in extraAgenda)
-                  ListTile(
-                    title: Text(event['title'] as String),
-                    subtitle: Text('${event['due_on']} · All day'),
+                if (agenda.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      title: Text('No upcoming calendar entries.'),
+                    ),
                   ),
-                for (final event in entries(overview!['events']))
-                  ListTile(
-                    title: Text(event['title'] as String),
-                    subtitle: Text(dateLabel(event['starts_at'])),
+                for (final item in agenda)
+                  Card(
+                    child: ListTile(
+                      leading: const NestMark(icon: Icons.event_outlined),
+                      title: Text(item.title),
+                      subtitle: Text(
+                        item.allDay
+                            ? '${item.date} · All day'
+                            : dateLabel(item.date),
+                      ),
+                    ),
                   ),
               ],
             ],
@@ -1137,7 +1325,7 @@ class ReminderScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final inbox = ref.watch(reminderInbox);
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminder inbox')),
+      appBar: AppBar(title: const Text('FamNest')),
       body: inbox.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => Center(
@@ -1152,24 +1340,31 @@ class ReminderScreen extends ConsumerWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
+              const NestHeader(
+                title: 'Unified Reminders',
+                icon: Icons.notifications_outlined,
+                detail: 'Appointments, renewals, and household deadlines.',
+              ),
               if (items.isEmpty)
                 const ListTile(title: Text('No reminders yet.')),
               for (final item in items)
-                ListTile(
-                  leading: Icon(
-                    item['read_at'] == null
-                        ? Icons.notifications
-                        : Icons.notifications_none,
+                Card(
+                  child: ListTile(
+                    leading: NestMark(
+                      icon: item['read_at'] == null
+                          ? Icons.notifications
+                          : Icons.notifications_none,
+                    ),
+                    title: Text(item['title'] as String),
+                    subtitle: Text(item['due_on'] as String),
+                    trailing: item['read_at'] == null
+                        ? TextButton(
+                            onPressed: () =>
+                                markRead(context, ref, item['id'] as String),
+                            child: const Text('Mark as read'),
+                          )
+                        : null,
                   ),
-                  title: Text(item['title'] as String),
-                  subtitle: Text(item['due_on'] as String),
-                  trailing: item['read_at'] == null
-                      ? TextButton(
-                          onPressed: () =>
-                              markRead(context, ref, item['id'] as String),
-                          child: const Text('Mark as read'),
-                        )
-                      : null,
                 ),
             ],
           ),

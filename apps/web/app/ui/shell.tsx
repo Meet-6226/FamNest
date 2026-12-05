@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ThemeControl } from "./theme";
-import { Archive, Bell, FolderLock, HeartPulse, CalendarDays, CheckSquare, ChevronDown, House, LayoutGrid, Settings, ShoppingCart, UsersRound } from "lucide-react";
+import { Archive, Bell, Plus, FolderLock, HeartPulse, CalendarDays, CheckSquare, ChevronDown, House, LayoutGrid, Settings, ShoppingCart, UsersRound } from "lucide-react";
 
 export type Family = { id: string; name: string; role: string };
 export type RecordsView = "assets" | "documents" | "health" | "reminders";
@@ -27,9 +27,9 @@ const destinations = [
 ] as const;
 
 const recordDestinations = [
-  { id: "assets", label: "Household Assets", icon: Archive },
   { id: "documents", label: "Document Vault", icon: FolderLock },
   { id: "health", label: "Health Records", icon: HeartPulse },
+  { id: "assets", label: "Household Assets", icon: Archive },
   { id: "reminders", label: "Reminders", icon: Bell },
 ] as const;
 
@@ -74,6 +74,7 @@ export function Shell({ active, family, families = [], children, action }: {
           aria-current={active === id ? "page" : undefined}
         ><Icon size={17} aria-hidden /><span>{name}</span></Link>)}
       </nav>
+      <p className="sidebar-label">Records and reminders</p>
       <nav className="side-nav records-nav" aria-label="Records and reminders">
         {recordDestinations.map(({ id, icon: Icon, label: name }) => <Link key={id}
           href={recordsHref(id, family?.id)} aria-current={active === id ? "page" : undefined}>
@@ -87,7 +88,19 @@ export function Shell({ active, family, families = [], children, action }: {
     <div className="app-body">
       <header className="topbar">
         <div className="breadcrumb"><span>{workspace}</span><span aria-hidden>/</span><strong>{label}</strong></div>
-        <div className="cluster">{action}<ThemeControl /></div>
+        <div className="cluster topbar-actions">
+          {action ?? <details className="quick-add">
+            <summary className="button"><Plus size={16} aria-hidden />Quick add</summary>
+            <div className="workspace-menu">
+              <Link href={workspaceHref("tasks", family?.id) + "#new-task"}>Add task</Link>
+              <Link href={workspaceHref("calendar", family?.id) + "#new-event"}>Add event</Link>
+              <Link href={recordsHref("documents", family?.id) + "&add=1#add-record"}>Add document</Link>
+              <Link href={recordsHref("health", family?.id) + "&add=1#add-record"}>Add health record</Link>
+            </div>
+          </details>}
+          <Link className="button secondary icon-button" href={recordsHref("reminders", family?.id)} aria-label="Reminders"><Bell size={16} aria-hidden /></Link>
+          <ThemeControl />
+        </div>
       </header>
       <main className="app-main">{children}</main>
     </div>

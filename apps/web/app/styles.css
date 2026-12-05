@@ -145,3 +145,75 @@ summary { cursor: pointer; }
 .record-details textarea { min-height: 85px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .records-split { grid-template-columns: minmax(0,1.5fr) minmax(250px,1fr); }
 @media (max-width: 760px) { .records-split { grid-template-columns: minmax(0,1fr); } }
+
+/* FamNest Stitch design system */
+:root {
+  --background: #f8f9f6;
+  --ink: #1c2926;
+  --subtle: #f3f5f1;
+  --border: #e2e8e4;
+  --tint: #e6ede9;
+  --accent: #426b60;
+}
+:root[data-theme="dark"] {
+  --background: #141917;
+  --ink: #e6ece8;
+  --subtle: #232b28;
+  --border: #35453d;
+  --tint: #263834;
+  --accent: #a2c7b5;
+}
+.sidebar { gap: 14px; }
+.sidebar-label { padding: 4px 10px 0; color: var(--muted); font-size: .73rem; font-weight: 650; }
+.records-nav { border-top: 0; padding-top: 0; }
+.topbar-actions { flex-shrink: 0; }
+.quick-add { position: relative; }
+.quick-add summary { list-style: none; }
+.quick-add summary::-webkit-details-marker { display: none; }
+.quick-add .workspace-menu { width: 170px; inset-inline: auto 0; }
+.icon-button { width: 40px; padding: 0; }
+.panel-heading { display: flex; align-items: center; gap: 10px; }
+.dashboard-greeting {
+  align-items: center; border: 1px solid var(--border); border-radius: 18px;
+  background: var(--tint); padding: clamp(18px, 3vw, 32px);
+}
+.dashboard-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.segmented-links { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; border-radius: 9px; padding: 4px; background: var(--subtle); }
+.segmented-links a { padding: 7px 11px; border-radius: 6px; color: var(--muted); font-size: .83rem; font-weight: 600; }
+.segmented-links a[aria-current], .record-categories a[aria-current] { background: var(--accent); color: var(--on-accent); }
+.segmented-links a:hover { text-decoration: none; outline: 1px solid var(--border); }
+.icon-tile.violet { background: #f3e8ff; color: #6533bd; }
+.icon-tile.rose { background: #ffe4e6; color: #a61842; }
+.icon-tile.blue { background: #dbeafe; color: #2452a7; }
+.icon-tile.green { background: #dcfce7; color: #23603e; }
+.icon-tile.amber { background: #fef3c7; color: #825315; }
+.icon-tile.teal { background: #ccfbf1; color: #205d54; }
+.calendar .entry.renewal { background: #f3e8ff; color: #6533bd; }
+.calendar .entry.appointment { background: #ffe4e6; color: #a61842; }
+.calendar .entry.warranty, .calendar .entry.maintenance { background: #dbeafe; color: #2452a7; }
+.landing { max-width: 1240px; margin: auto; padding: 0 clamp(16px, 5vw, 60px); }
+.landing-nav { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--border); }
+.landing-nav nav { gap: 22px; }
+.landing-main { padding: 0; }
+.landing-hero { display: grid; grid-template-columns: minmax(0,1fr) minmax(0, .9fr); gap: clamp(24px, 7vw, 80px); align-items: center; padding: clamp(45px, 9vw, 111px) 0; }
+.landing-hero h1 { font-size: clamp(2.35rem, 6vw, 4.5rem); line-height: 1.02; }
+.landing-hero p { max-width: 44ch; font-size: 1.1rem; margin: 8px 0 13px; }
+.landing-preview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; background: var(--tint); padding: 14px; border: 1px solid var(--border); border-radius: 18px; }
+.landing-section { padding: 0 0 52px; }
+.landing-section h2 { font-size: clamp(1.65rem, 4vw, 2.4rem); margin-bottom: 20px; }
+.landing-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; }
+.landing-privacy { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 22px; margin-bottom: 25px; background: var(--tint); border-radius: 14px; }
+.landing-privacy div { flex: 1 1 245px; }
+.landing-privacy p { margin-top: 6px; }
+@media (max-width: 760px) {
+  .sidebar-label { display: none; }
+  .sidebar { overflow: visible; }
+  .topbar-actions { flex-shrink: 1; }
+  .dashboard-panels, .landing-hero { grid-template-columns: minmax(0,1fr); }
+  .landing-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 420px) {
+  .landing-grid { grid-template-columns: minmax(0,1fr); }
+  .topbar-actions { gap: 5px; }
+  .topbar-actions > a.icon-button { display: none; }
+}
