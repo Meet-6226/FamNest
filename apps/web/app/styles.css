@@ -217,3 +217,7 @@ summary { cursor: pointer; }
   .topbar-actions { gap: 5px; }
   .topbar-actions > a.icon-button { display: none; }
 }
+
+.workspace-create { border-color: var(--accent); scroll-margin-top: 16px; }
+.create-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); align-items: end; gap: 13px; }
+.create-title-field { grid-column: 1 / -1; }

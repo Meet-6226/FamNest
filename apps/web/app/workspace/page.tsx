@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Circle, ClipboardList, Plus, ShoppingCart, UsersRound } from "lucide-react";
 import { familyRequest } from "../families/request";
 import { authClient } from "../../lib/auth";
-import { Shell, recordsHref, workspaceHref, type Family, type WorkspaceView } from "../ui/shell";
+import { Shell, createWorkspaceHref, recordsHref, workspaceHref, type Family, type WorkspaceView } from "../ui/shell";
 import { updateWorkspace } from "./actions";
 import { RefreshWorkspace } from "./refresh";
 
@@ -40,6 +40,44 @@ const sourceName = { task: "Task deadline", event: "Event", renewal: "Document r
 const eventTime = (event: Event) => event.source === "task" || event.source === "event" ? time(event.starts_at) : "All day";
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
+function CreateItem({ view, family, members, failed, month }: {
+  view: "tasks" | "calendar" | "shopping"; family?: string; members: Member[]; failed?: string; month: number;
+}) {
+  const isTask = view === "tasks";
+  const isEvent = view === "calendar";
+  const title = isTask ? "Add task" : isEvent ? "Add event" : "Create shopping list";
+  const returnTo = workspaceHref(view, family) + (isEvent && month > 0 ? "&month=" + month : "");
+  const errors: Record<string, string> = {
+    "task-date": "Choose a due date for a repeating task.",
+    "event-range": "The end time must be on or after the start time.",
+    "access": "You don’t have permission to add an item to this workspace.",
+    "unavailable": "FamNest couldn’t reach the service. Try again in a moment.",
+  };
+  return <section className="panel workspace-create" id="workspace-create" aria-labelledby="create-title">
+    <div className="page-heading">
+      <div><h2 id="create-title">{title}</h2><p className="muted">{family ? "This item will be shared in the selected family." : "This item will be in your personal workspace."}</p></div>
+      <Link className="button secondary" href={returnTo}>Cancel</Link>
+    </div>
+    {failed && <p className="notice error" role="alert">{Object.hasOwn(errors, failed) ? errors[failed] : "Could not save the item. Check the fields and try again."}</p>}
+    <WorkspaceForm action={isTask ? "task" : isEvent ? "event" : "list"} view={view} family={family} className="create-grid">
+      <label className="create-title-field">{isTask ? "Task name" : isEvent ? "Event name" : "List name"}<input name="title" required maxLength={120} /></label>
+      {isTask && <>
+        <label>Due date and time (UTC)<input name="time" type="datetime-local" /></label>
+        <label>Repeats<select name="cadence">
+          <option value="">Does not repeat</option><option value="daily">Daily</option>
+          <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+        </select></label>
+        {family && <Assignee members={members} />}
+      </>}
+      {isEvent && <>
+        <label>Starts (UTC)<input name="time" type="datetime-local" required /></label>
+        <label>Ends (UTC)<input name="end" type="datetime-local" /></label>
+      </>}
+      <div className="create-title-field"><button type="submit">{isTask ? "Save task" : isEvent ? "Save event" : "Save list"}</button></div>
+    </WorkspaceForm>
+  </section>;
+}
+
 function TaskBoard({ tasks, members, family, actor, manager, filter }: {
   tasks: Task[]; members: Member[]; family?: string; actor?: string; manager: boolean; filter?: string;
 }) {
@@ -58,19 +96,6 @@ function TaskBoard({ tasks, members, family, actor, manager, filter }: {
       {[[undefined, "All tasks"], ["mine", "My tasks"], ["recurring", "Recurring"], ["completed", "Completed"]].map(([value, label]) =>
         <Link key={label} href={taskHref + (value ? "&filter=" + value : "")} aria-current={filter === value ? "page" : undefined}>{label}</Link>)}
     </nav>
-    <section className="panel" id="new-task">
-      <h2>Add task</h2>
-      <WorkspaceForm action="task" view="tasks" family={family} className="inline-form">
-        <label>Task name<input name="title" maxLength={120} required /></label>
-        <label>Due date and time (UTC)<input name="time" type="datetime-local" /></label>
-        <label>Repeats<select name="cadence">
-          <option value="">Does not repeat</option><option value="daily">Daily</option>
-          <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-        </select></label>
-        {family && <Assignee members={members} />}
-        <button><Plus size={15} aria-hidden /> Add task</button>
-      </WorkspaceForm>
-    </section>
     <div className="board">{columns.map(column => <section className="board-column" key={column.title}>
       <div className="cluster"><h2>{column.title}</h2><span className={"pill" + (column.title === "Overdue" ? " late" : "")}>{column.tasks.length}</span></div>
       {column.tasks.length === 0 && <p className="muted small">No {column.title.toLowerCase()} tasks.</p>}
@@ -110,9 +135,7 @@ function Shopping({ lists, family, requested }: { lists: Overview["lists"]; fami
       <div className="stack">{lists.map(list => <Link key={list.id} href={href + "&list=" + list.id}
         className={"button secondary" + (list.id === selected?.id ? " selected-link" : "")}
         aria-current={list.id === selected?.id ? "page" : undefined}>{list.name}</Link>)}</div>
-      <WorkspaceForm action="list" view="shopping" family={family}>
-        <label>List name<input name="title" required maxLength={120} /></label><button><Plus size={15} aria-hidden /> Create list</button>
-      </WorkspaceForm>
+      <Link href={createWorkspaceHref("shopping", family)} className="button secondary"><Plus size={15} aria-hidden />New list</Link>
     </section>
     {selected ? <section className="panel">
       <div><h2>{selected.name}</h2><p className="muted small">{selected.items.filter(item => !item.purchased_at).length} remaining · {selected.items.filter(item => item.purchased_at).length} purchased</p></div>
@@ -181,15 +204,6 @@ function Calendar({ events, family, actor, manager, month }: {
         })}</tr>)}</tbody>
       </table></div>
     </section>
-    <div className="split-view">
-      <section className="panel" id="new-event"><h2>Add event</h2>
-        <WorkspaceForm action="event" view="calendar" family={family}>
-          <label>Event name<input name="title" required maxLength={120} /></label>
-          <label>Starts (UTC)<input name="time" type="datetime-local" required /></label>
-          <label>Ends (UTC)<input name="end" type="datetime-local" /></label>
-          <button><Plus size={15} aria-hidden /> Add event</button>
-        </WorkspaceForm>
-      </section>
       <section className="panel"><h2>Agenda</h2>
         {monthEvents.length === 0 && <p className="muted">No upcoming entries this month.</p>}
         {monthEvents.map(event => <div id={"entry-" + event.source + event.id} key={event.source + event.id} className="row">
@@ -198,7 +212,6 @@ function Calendar({ events, family, actor, manager, month }: {
             <WorkspaceForm action="remove-event" view="calendar" family={family} target={event.id}><button className="secondary danger">Delete</button></WorkspaceForm>}
         </div>)}
       </section>
-    </div>
   </>;
 }
 
@@ -255,7 +268,7 @@ const headings = {
 } as const;
 
 export default async function Workspace({ searchParams }: {
-  searchParams: Promise<{ family?: string; failed?: string; view?: string; list?: string; month?: string; filter?: string }>;
+  searchParams: Promise<{ family?: string; failed?: string; view?: string; list?: string; month?: string; filter?: string; add?: string; created?: string }>;
 }) {
   const query = await searchParams;
   const view = query.view && Object.hasOwn(headings, query.view) ? query.view as WorkspaceView : "overview";
@@ -286,17 +299,26 @@ export default async function Workspace({ searchParams }: {
   const profileName = profileResponse?.ok ? (await profileResponse.json()).data.displayName as string : "";
   const manager = scope?.role === "owner" || scope?.role === "admin";
   const month = query.month === "1" ? 1 : query.month === "2" ? 2 : 0;
-  const topAction = view === "calendar" ? ["Add event", "#new-event"] : view === "tasks" ? ["Add task", "#new-task"] : null;
+  const canCreate = !!overview && (!query.family || !!scope);
+  const adding = query.add === "1" && canCreate && view !== "overview" && (view !== "shopping" || !!family);
+  const topAction = !canCreate || adding ? null
+    : view === "calendar" ? "Add event" : view === "tasks" ? "Add task" : view === "shopping" && family ? "Create list" : null;
+  const creationNotice = query.created === "task" ? "Task added." : query.created === "event" ? "Event added." : query.created === "list" ? "Shopping list created." : null;
 
-  return <Shell active={view} family={scope} families={families} action={overview && topAction && <a className="button" href={topAction[1]}><Plus size={16} aria-hidden />{topAction[0]}</a>}>
+  return <Shell active={view} family={scope} families={families} action={topAction && view !== "overview" && <Link className="button" href={createWorkspaceHref(view, family)}><Plus size={16} aria-hidden />{topAction}</Link>}>
     {family && <RefreshWorkspace family={family} />}
     <div className={"page-heading" + (view === "overview" ? " dashboard-greeting" : "")}>
       <div><h1>{view === "overview" && profileName ? "Hello, " + profileName : headings[view][0]}</h1>
       <p className="muted">{view === "overview" ? scope?.name ?? "Personal workspace" : headings[view][1]}</p></div>
-      {view === "overview" && <Link href={workspaceHref("tasks", family) + "#new-task"} className="button"><Plus size={16} aria-hidden />Add task</Link>}
+      {view === "overview" && canCreate && <div className="cluster">
+        <Link href={createWorkspaceHref("tasks", family)} className="button"><Plus size={16} aria-hidden />Add task</Link>
+        <Link href={createWorkspaceHref("calendar", family)} className="button secondary"><Plus size={16} aria-hidden />Add event</Link>
+      </div>}
     </div>
     {query.family && !family && <p role="status" className="notice">That family workspace is unavailable.</p>}
-    {query.failed && <p role="alert" className="notice error">Could not save the change. Check access and the entered values.</p>}
+    {creationNotice && <p role="status" className="notice">{creationNotice}</p>}
+    {adding && <CreateItem view={view} family={family} members={members} failed={query.failed} month={month} />}
+    {query.failed && !adding && <p role="alert" className="notice error">Could not save the change. Check access and the entered values.</p>}
     {!overview ? <section className="panel"><p role="status">Workspace data is temporarily unavailable.</p><Link href={workspaceHref(view, family)}>Reload workspace</Link></section> : <>
       {view === "overview" && <Summary overview={overview} scope={scope} members={members} />}
       {view === "tasks" && <TaskBoard tasks={overview.tasks} members={members} family={family} actor={actor} manager={manager} filter={query.filter} />}

@@ -14,6 +14,10 @@ export function workspaceHref(view: WorkspaceView, family?: string) {
   return "/workspace" + (params.size ? "?" + params.toString() : "");
 }
 
+export function createWorkspaceHref(view: "tasks" | "calendar" | "shopping", family?: string) {
+  return workspaceHref(view, family) + "&add=1#workspace-create";
+}
+
 export function Brand() {
   return <span className="brand"><span className="brand-mark"><House size={17} aria-hidden /></span>FamNest</span>;
 }
@@ -92,8 +96,9 @@ export function Shell({ active, family, families = [], children, action }: {
           {action ?? <details className="quick-add">
             <summary className="button"><Plus size={16} aria-hidden />Quick add</summary>
             <div className="workspace-menu">
-              <Link href={workspaceHref("tasks", family?.id) + "#new-task"}>Add task</Link>
-              <Link href={workspaceHref("calendar", family?.id) + "#new-event"}>Add event</Link>
+              <Link href={createWorkspaceHref("tasks", family?.id)}>Add task</Link>
+              <Link href={createWorkspaceHref("calendar", family?.id)}>Add event</Link>
+              {family && <Link href={createWorkspaceHref("shopping", family.id)}>Create shopping list</Link>}
               <Link href={recordsHref("documents", family?.id) + "&add=1#add-record"}>Add document</Link>
               <Link href={recordsHref("health", family?.id) + "&add=1#add-record"}>Add health record</Link>
             </div>
